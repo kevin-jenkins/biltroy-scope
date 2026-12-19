@@ -118,6 +118,8 @@ public:
     // over Nyquist, summed, in its own colour; hovered, the loudest of them.
     static constexpr int kAliasCol = kNumH, kCols = kNumH + 1;
     static constexpr int kAliasRows = 4;   // peaks the hover lists
+    // The Alias column's hover adds this while aliasing may be heard.
+    static constexpr const char* kOversamplingHint = "Try the plugin's oversampling, if it has one.";
     static constexpr int kReadoutW = 176;   // the readout column, right of the plot
     static constexpr int kPanelH   = 252;   // its panel: THD, THD+N, harmonics, floor
     // A readout row: its label, then (THD+N's Post row) the "at floor" mark,
@@ -211,6 +213,8 @@ private:
     juce::String      aliasLabel() const;          // over the aliasing column: "-62", "none", "n/a"
     static juce::String aliasText (const scope::analysis::Harmonics& s, bool read);   // "-62 dB", "none", "<fl", "n/a", "---"
     bool              aliases() const;
+    scope::analysis::AudibleAlias audibleAlias() const;   // the plugin's, against the tone's own
+    juce::String      aliasVerdictText() const;    // the headline's aliasing clause, or empty
     juce::String      blindAdvice() const;
     // A floor over this (dB re tone) can hide folds too faint to count one
     // by one: no fold then reads "<fl", not "none". Under kBlindBassHz a

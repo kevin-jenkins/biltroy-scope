@@ -95,13 +95,13 @@ TEST_CASE ("Alias scan in Scope's window: Measure plays the steps, and the panel
     CHECK (r.p->lastCommandForTest().testToneActive == 0u);
     REQUIRE (r.view().scanSteps().size() == as::planHz().size());
     for (const auto& s : r.view().scanSteps()) CHECK (s.state != as::StepState::Pending);
-    CHECK (r.view().scanVerdict() == "Aliasing starts at 1.0 kHz");
+    CHECK (r.view().scanVerdict() == "Aliasing starts at 1.0 kHz, audible from 794 Hz");
     CHECK (r.view().scanStatus() == "Tone at -6.0 dBFS; counted from -60 dB below it");
     // The TONE knob's tone is the user's still.
     CHECK (r.e->toneFreqForTest() == doctest::Approx (scope::analysis::kDefaultToneHz));
     // The banner says it too, with where it starts as the figure.
     const auto sum = r.view().summary();
-    CHECK (sum.text.startsWith ("Aliasing starts at 1.0 kHz"));
+    CHECK (sum.text.startsWith ("Aliasing starts at 1.0 kHz, audible from 794 Hz"));
     CHECK (sum.heroLabel == "Aliasing from");
     CHECK (sum.heroValue == "1.0");
     CHECK (sum.heroUnit == "kHz");
@@ -126,7 +126,7 @@ TEST_CASE ("Alias scan in Scope's window: a step that can't be read says n/a, an
     CHECK_FALSE (steps[(size_t) at4k - 1].aliases());
     CHECK (steps[(size_t) at4k + 1].aliases());
     // So it may start at 4 kHz, or at 5 kHz: the verdict says between, the figure "by".
-    CHECK (r.view().scanVerdict() == "Aliasing starts between 3.2 kHz and 5.0 kHz");
+    CHECK (r.view().scanVerdict() == "Aliasing starts between 3.2 kHz and 5.0 kHz, audible from 5.0 kHz");
     CHECK (r.view().summary().heroLabel == "Aliasing by");
     CHECK (r.view().summary().heroValue == "5.0");
 }
@@ -155,7 +155,7 @@ TEST_CASE ("Alias scan in Scope's window: saved with the project, the scan and i
         ScanRig r;
         r.scan (hardClip);
         steps = r.view().scanSteps();
-        REQUIRE (r.view().scanVerdict() == "Aliasing starts at 1.0 kHz");
+        REQUIRE (r.view().scanVerdict() == "Aliasing starts at 1.0 kHz, audible from 794 Hz");
         r.e->pushStateForTest();
         saved = stateOf (*r.p);
     }
@@ -173,8 +173,10 @@ TEST_CASE ("Alias scan in Scope's window: saved with the project, the scan and i
         CAPTURE (i);
         CHECK (v.scanSteps()[i].state == steps[i].state);
         CHECK (v.scanSteps()[i].aliasDb == doctest::Approx (steps[i].aliasDb).epsilon (1e-4));
+        CHECK (v.scanSteps()[i] == steps[i]);   // the audible fold too
     }
-    CHECK (v.scanVerdict() == "Aliasing starts at 1.0 kHz");
+    CHECK (std::any_of (steps.begin(), steps.end(), [] (const as::Step& s) { return s.audible(); }));
+    CHECK (v.scanVerdict() == "Aliasing starts at 1.0 kHz, audible from 794 Hz");
 
     // A project from before the scan: Scan off, nothing kept.
     auto old = prepared();
@@ -323,14 +325,14 @@ TEST_CASE ("Alias scan in Scope's window: Export gives the scan's steps, and Sto
     REQUIRE (t.x.size() == 17);
     CHECK (t.x.front() == doctest::Approx (500.0));
     CHECK (t.xName == "Tone (Hz)");
-    REQUIRE (t.columns.size() == 4);
+    REQUIRE (t.columns.size() == 6);
     CHECK (std::isfinite (t.columns[0].values[3]));   // 1 kHz read
     // The verdict rebuilds from the table: the first step that counts is where it starts.
     int first = -1;
     for (size_t i = 0; i < t.x.size() && first < 0; ++i) if (t.columns[2].values[i] == 1.0) first = (int) i;
     CHECK (first == 3);
     bool hasVerdict = false;
-    for (const auto& kv : t.settings) if (kv.second == "Aliasing starts at 1.0 kHz") hasVerdict = true;
+    for (const auto& kv : t.settings) if (kv.second == "Aliasing starts at 1.0 kHz, audible from 794 Hz") hasVerdict = true;
     CHECK (hasVerdict);
     // Scan off: the bars' own table and Store, as before.
     toggle (r.view().scanButtonForTest());
@@ -342,7 +344,90 @@ TEST_CASE ("Alias scan in Scope's window: aliasing from the first step says at o
     ScanRig r;
     r.scan ([] (double x) { return std::max (-0.2, std::min (0.2, x)); });
     REQUIRE_FALSE (r.view().scanRunning());
-    CHECK (r.view().scanVerdict() == "Aliasing starts at or below 500 Hz");
+    CHECK (r.view().scanVerdict() == "Aliasing starts at or below 500 Hz, audible from 500 Hz");
     CHECK (r.view().summary().heroLabel == "Aliasing by");
     CHECK (r.view().summary().heroValue == "500");
+}
+
+namespace
+{
+// One frame of the tone Pre is told to play, alone, and through a "plugin"
+// that adds one fold of it at `foldDb` under the tone, on the first fold bin
+// between 5 and 15 kHz clear of every harmonic; then the window's ticks.
+// The fold's Hz.
+double frameWithFold (ScanRig& r, double foldDb)
+{
+    const auto& c = r.p->lastCommandForTest();
+    const double sr = scopetest::kSR, hz = c.testToneFrequency, amp = std::pow (10.0, c.testToneLevelDb / 20.0);
+    const int n = scope::analysis::harmonicsFftSize (sr, hz);
+    const long k0 = std::lround (hz * n / sr);
+    auto clear = [&] (long k) { for (long m = 1; m * hz < 0.5 * sr; ++m) if (std::abs (k - m * k0) <= 30) return false; return true; };
+    long fold = 0;
+    for (long h = (long) (0.5 * sr / hz) + 1; fold == 0; ++h)
+    {
+        long k = (h * k0) % n;
+        if (k > n / 2) k = n - k;
+        if (k * sr / n > 5000.0 && k * sr / n < 15000.0 && clear (k)) fold = k;
+    }
+    const double a = amp * std::pow (10.0, foldDb / 20.0);
+    std::vector<float> pre ((size_t) n), post ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        pre[(size_t) i] = (float) (amp * std::sin (2.0 * kPi * hz * i / sr));
+        post[(size_t) i] = (float) (pre[(size_t) i] + a * std::sin (2.0 * kPi * (double) fold * i / n));
+    }
+    for (int at = 0; at < n; at += 4096)
+        r.p->injectHarmonicsBlock (pre.data() + at, post.data() + at, std::min (4096, n - at));
+    r.e->tickForTest();
+    r.e->tickForTest();
+    return fold * sr / n;
+}
+} // namespace
+
+TEST_CASE ("Aliasing in Scope's window: a fold likely heard warns in the headline's subline, one that may be doesn't")
+{
+    ScanRig r;
+    r.e->setToneFreqForTest (1234.0);
+    r.e->setToneActiveForTest (true);
+    double hz = 0.0;
+    for (int i = 0; i < 6; ++i) hz = frameWithFold (r, -55.0);
+    auto t = r.e->headlineText();
+    CAPTURE (t.finding);
+    CAPTURE (t.subline);
+    CHECK (t.subline == "aliasing likely audible: " + juce::String (hz / 1000.0, 1) + " kHz, 55 dB below the tone");
+    CHECK (t.sublineWarn);
+    CHECK (r.view().readoutForTest (HarmonicsView::kAliasCol).contains (HarmonicsView::kOversamplingHint));
+
+    // Quieter: may be heard, not highlighted.
+    ScanRig q;
+    q.e->setToneFreqForTest (1234.0);
+    q.e->setToneActiveForTest (true);
+    for (int i = 0; i < 6; ++i) frameWithFold (q, -70.0);
+    t = q.e->headlineText();
+    CAPTURE (t.subline);
+    CHECK (t.subline.endsWith ("aliasing may be audible: " + juce::String (hz / 1000.0, 1) + " kHz, 70 dB below the tone"));
+    CHECK_FALSE (t.sublineWarn);
+}
+
+TEST_CASE ("Alias scan in Scope's window: a scan saved before audibility was kept loads, and says nothing of it")
+{
+    ScanRig r;
+    juce::ValueTree v ("Harmonics");
+    v.setProperty ("aliasScan", true, nullptr);
+    v.setProperty ("aliasScanLevelDb", -6.0, nullptr);
+    v.setProperty ("aliasScanSteps", "800,801,1,-70,-300;1000,1000,1,-50,-300", nullptr);
+    r.view().loadState (v);
+    REQUIRE (r.view().scanSteps().size() == 2);
+    CHECK (r.view().scanVerdict() == "Aliasing starts at 1.0 kHz");
+    const auto t = r.view().exportTable();
+    REQUIRE (t.columns.size() == 6);
+    for (size_t i = 0; i < 2; ++i)
+    {
+        CHECK_FALSE (std::isfinite (t.columns[4].values[i]));   // never judged: blank, not "not audible"
+        CHECK_FALSE (std::isfinite (t.columns[5].values[i]));
+    }
+    // Saved again, it still has nothing to say of audibility.
+    juce::ValueTree again ("Harmonics");
+    r.view().saveState (again);
+    CHECK_FALSE (again.hasProperty ("aliasScanAudibleDb"));
 }
