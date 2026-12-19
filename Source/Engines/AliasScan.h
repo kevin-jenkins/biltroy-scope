@@ -23,7 +23,10 @@
         blocks going missing, drops every frame), and the scan moves on.
     Aliasing starts at the first read step whose aliasing reaches kOnsetDb
     below the tone, and is over what the tone itself carried by the margin
-    the column uses (kOverPreDb).
+    the column uses (kOverPreDb). It is audible from the first read step
+    whose loudest fold below analysis::kAudibleAliasHz reaches
+    analysis::kAliasMayBeAudibleDb (Harmonics::audibility, as the tab's
+    headline judges it).
   ==============================================================================
 */
 
@@ -43,7 +46,7 @@ namespace scope::aliasscan
     inline constexpr int    kStepsPerOctave = 3;
     inline constexpr int    kStepFrames     = 2;         // frames averaged before a step is read
     inline constexpr double kOnsetDb        = -60.0;     // aliasing this far under the tone, or louder, counts
-    inline constexpr double kOverPreDb      = 3.0;       // and over the tone's own, as the Alias column asks
+    inline constexpr double kOverPreDb      = analysis::kAliasOverToneDb;   // and over the tone's own, as the Alias column asks
     inline constexpr double kToneClearDb    = 20.0;      // the tone over its floor to be read (the view's rule)
     inline constexpr int    kTimeoutFrames  = 10;        // a step not read in this many of its frames is skipped
 
@@ -72,14 +75,20 @@ namespace scope::aliasscan
         StepState state = StepState::Pending;
         double    aliasDb = -300.0;     // Post's folds, root-sum-square, dB under its tone (-300: none)
         double    preAliasDb = -300.0;  // the tone's own, the same way
+        double    audibleDb = -300.0;   // Post's loudest fold below the audible line that the tone hadn't, dB under its tone
 
         bool aliases() const
         {
             return state == StepState::Read && aliasDb >= kOnsetDb && aliasDb > preAliasDb + kOverPreDb;
         }
+        bool audible() const
+        {
+            return state == StepState::Read && audibleDb >= analysis::kAliasMayBeAudibleDb;
+        }
         bool operator== (const Step& o) const
         {
-            return hz == o.hz && playedHz == o.playedHz && state == o.state && aliasDb == o.aliasDb && preAliasDb == o.preAliasDb;
+            return hz == o.hz && playedHz == o.playedHz && state == o.state && aliasDb == o.aliasDb
+                && preAliasDb == o.preAliasDb && audibleDb == o.audibleDb;
         }
     };
 
@@ -101,6 +110,7 @@ namespace scope::aliasscan
         s.aliasDb = r.post.numAlias > 0 ? r.post.aliasDb() : -300.0;
         const bool preTone = r.preFrames > 0 && toneClear (r.pre);
         s.preAliasDb = preTone && r.pre.numAlias > 0 && ! r.pre.aliasBlind ? r.pre.aliasDb() : -300.0;
+        s.audibleDb = r.post.audibility (preTone ? &r.pre : nullptr).dbUnderTone;
         return s;
     }
 
@@ -118,8 +128,22 @@ namespace scope::aliasscan
         int    lastClean = -1;     // the last step read before it (or, with none, the last read)
         bool   gapBefore = false;  // a step before the onset couldn't be read: it may start there
         int    numRead = 0;
+        int    audibleFrom = -1;   // the first step whose aliasing may be heard; -1 none
         juce::String text;         // what the tab says
     };
+
+    // The first read step whose aliasing may be heard; -1 none.
+    inline int audibleFromOf (const std::vector<Step>& steps)
+    {
+        for (int i = 0; i < (int) steps.size(); ++i)
+            if (steps[(size_t) i].audible()) return i;
+        return -1;
+    }
+
+    inline juce::String audibleText (const std::vector<Step>& steps, int at)
+    {
+        return at >= 0 ? ", audible from " + hzText (steps[(size_t) at].hz) : juce::String();
+    }
 
     // What the steps taken say. Before the scan is complete, only an onset
     // already found is said.
@@ -139,6 +163,7 @@ namespace scope::aliasscan
             v.lastClean = i;
             v.gapBefore = false;   // read clean since any gap
         }
+        v.audibleFrom = audibleFromOf (steps);
         if (v.onset >= 0)
         {
             // No step under it read clean: it may start lower than the scan goes.
@@ -146,11 +171,13 @@ namespace scope::aliasscan
             if (v.lastClean < 0)      v.text = "Aliasing starts at or below " + at;
             else if (! v.gapBefore)   v.text = "Aliasing starts at " + at;
             else                      v.text = "Aliasing starts between " + hzText (steps[(size_t) v.lastClean].hz) + " and " + at;
+            v.text += audibleText (steps, v.audibleFrom);
             return v;
         }
         if (! v.complete) return v;
         if (v.numRead == 0) { v.text = "No step could be read"; return v; }
-        v.text = "No aliasing found up to " + hzText (steps[(size_t) v.lastClean].hz);
+        v.text = (v.audibleFrom >= 0 ? "No aliasing over the line up to " : "No aliasing found up to ")
+               + hzText (steps[(size_t) v.lastClean].hz) + audibleText (steps, v.audibleFrom);
         return v;
     }
 
@@ -219,15 +246,20 @@ namespace scope::aliasscan
         return buf;
     }
 
-    // Saved with the project: "hz,playedHz,state,aliasDb,preAliasDb;..."
+    // Saved with the project: "hz,playedHz,state,aliasDb,preAliasDb,audibleDb;..."
     inline juce::String toString (const std::vector<Step>& steps)
     {
         juce::StringArray parts;
         for (const auto& s : steps)
             parts.add (exact (s.hz) + "," + exact (s.playedHz) + "," + juce::String ((int) s.state)
-                       + "," + exact (s.aliasDb) + "," + exact (s.preAliasDb));
+                       + "," + exact (s.aliasDb) + "," + exact (s.preAliasDb) + "," + exact (s.audibleDb));
         return parts.joinIntoString (";");
     }
+
+    // A step's fields as saved: five before the audible fold was kept (it
+    // reads as none), six since.
+    inline constexpr int kOldStepFields = 5;
+    inline constexpr int kStepFields    = 6;
 
     // Anything malformed reads as no scan.
     inline std::vector<Step> fromString (const juce::String& text)
@@ -237,15 +269,17 @@ namespace scope::aliasscan
         for (const auto& part : juce::StringArray::fromTokens (text, ";", ""))
         {
             const auto f = juce::StringArray::fromTokens (part, ",", "");
-            if (f.size() != 5) return {};
+            if (f.size() != kOldStepFields && f.size() != kStepFields) return {};
             Step s;
             s.hz = f[0].getDoubleValue();
             s.playedHz = f[1].getDoubleValue();
             const int st = f[2].getIntValue();
             s.aliasDb = f[3].getDoubleValue();
             s.preAliasDb = f[4].getDoubleValue();
+            if (f.size() == kStepFields) s.audibleDb = f[5].getDoubleValue();
             if (! (s.hz > 0.0 && s.hz <= kTopHz) || st < 0 || st > 4
-                || ! std::isfinite (s.aliasDb) || ! std::isfinite (s.preAliasDb) || ! std::isfinite (s.playedHz))
+                || ! std::isfinite (s.aliasDb) || ! std::isfinite (s.preAliasDb) || ! std::isfinite (s.playedHz)
+                || ! std::isfinite (s.audibleDb))
                 return {};
             s.state = (StepState) st;
             steps.push_back (s);

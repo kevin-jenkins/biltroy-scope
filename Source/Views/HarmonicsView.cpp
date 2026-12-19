@@ -503,7 +503,31 @@ juce::String HarmonicsView::blindAdvice() const
 bool HarmonicsView::aliases() const
 {
     return postRead() && m_res.post.numAlias > 0 && ! m_res.post.aliasBlind
-        && m_res.post.aliasDb() > (preRead() ? m_res.pre.aliasDb() : -300.0) + 3.0;
+        && m_res.post.aliasDb() > (preRead() ? m_res.pre.aliasDb() : -300.0) + scope::analysis::kAliasOverToneDb;
+}
+
+// Whether the plugin's aliasing may be heard, as the engine judges it.
+scope::analysis::AudibleAlias HarmonicsView::audibleAlias() const
+{
+    if (! postRead()) return {};
+    return m_res.post.audibility (preRead() ? &m_res.pre : nullptr);
+}
+
+// The aliasing for the headline: a warning, with the fold it rests on,
+// whenever one below the audible line is loud enough; otherwise, when the
+// plugin aliases at all, that it is above hearing or not audible.
+juce::String HarmonicsView::aliasVerdictText() const
+{
+    using scope::analysis::AliasAudibility;
+    const auto v = audibleAlias();
+    if (v.warns())
+        return juce::String (v.level == AliasAudibility::LikelyAudible ? "aliasing likely audible: " : "aliasing may be audible: ")
+             + ViewTheme::fmtHz (v.hz) + (v.belowNote ? ", below the note" : "")
+             + ", " + juce::String (juce::roundToInt (-v.dbUnderTone)) + " dB below the tone";
+    if (! aliases()) return {};
+    if (v.level == AliasAudibility::AboveHearing)
+        return "aliasing " + juce::String (juce::roundToInt (m_res.post.aliasDb())) + " dB, above hearing";
+    return "no audible aliasing";
 }
 
 // Over the plugin's bar: its level below the tone, "<fl" or "n/a".
@@ -635,6 +659,7 @@ juce::StringArray HarmonicsView::readoutRows (int h) const
                 rows.add (hzText (a.hz) + (a.from > 0 ? "  from H" + juce::String (a.from) : juce::String())
                           + "  " + juce::String (juce::roundToInt (ampToDb (a.amp) - ampToDb (m_res.post.amp[0]))) + " dB");
             }
+        if (audibleAlias().warns()) rows.add (kOversamplingHint);
         return rows;
     }
     const double f = (m_res.toneHz > 0.0 ? m_res.toneHz : m_toneFreq) * (h + 1);
@@ -883,14 +908,16 @@ ViewTheme::Summary HarmonicsView::summary() const
 
     const float added = thdPost() - (preRead() ? thdPre() : 0.0f);
     const auto hero = heroThd (thdPost());
-    // Aliasing the plugin made, after the verdict on its harmonics.
-    const juce::String aliasDb = juce::String (juce::roundToInt (m_res.post.aliasDb())) + " dB";
-    const juce::String aliasing = aliases() ? "  -  aliasing " + aliasDb : juce::String();
+    // Aliasing the plugin made, after the verdict on its harmonics: whether
+    // it may be heard. Likely heard warns.
+    const juce::String aliasNote = aliasVerdictText();
+    const juce::String aliasing = aliasNote.isNotEmpty() ? "  -  " + aliasNote : juce::String();
+    const bool warn = audibleAlias().level == scope::analysis::AliasAudibility::LikelyAudible;
     if (thdPost() < 0.01f || added < 0.005f)
-        return { aliases()                ? "No harmonics added in band, but it aliases  -  " + aliasDb
+        return { aliasNote.isNotEmpty()   ? "No harmonics added in band, but it aliases" + aliasing
                : m_res.post.aliasBlind    ? "No harmonics added in band  -  " + blindAdvice()
                                           : juce::String ("Clean  -  no measurable harmonics added"),
-                 false, "Distortion", hero.value, hero.unit };
+                 warn, "Distortion", hero.value, hero.unit };
 
     int dom = 1;                                 // loudest of H2..H8 at the output
     for (int h = 2; h < kNumH; ++h)
@@ -899,7 +926,9 @@ ViewTheme::Summary HarmonicsView::summary() const
     const juce::String which = n == 2 ? juce::String ("2nd") : n == 3 ? juce::String ("3rd")
                                                              : juce::String (n) + "th";
     const juce::String flavour = (n % 2 == 0) ? "even - smooth, warm" : "odd - edgier, brighter";
-    return { "Adds mostly the " + juce::String (which) + " harmonic  -  " + flavour + aliasing, false, "Distortion", hero.value, hero.unit };
+    // A warning says itself alone: beside the flavour it wouldn't fit the line.
+    const juce::String rest = audibleAlias().warns() ? aliasNote : flavour + aliasing;
+    return { "Adds mostly the " + juce::String (which) + " harmonic  -  " + rest, warn, "Distortion", hero.value, hero.unit };
 }
 
 //==============================================================================
@@ -996,7 +1025,9 @@ scope::exporting::Table HarmonicsView::scanTable() const
     const auto v = as::verdictOf (m_scan.steps());
     t.settings = { { "Aliasing scan", v.text.isNotEmpty() ? v.text : scanStatus() },
                    { "Tone level (dBFS)", juce::String (m_scan.steps().empty() ? m_toneLevelDb : m_scan.levelDb(), 1) },
-                   { "Counts from (dB re tone)", juce::String (juce::roundToInt (as::kOnsetDb)) } };
+                   { "Counts from (dB re tone)", juce::String (juce::roundToInt (as::kOnsetDb)) },
+                   { "Audible from (dB re tone, a fold below " + ViewTheme::fmtHz (scope::analysis::kAudibleAliasHz) + ")",
+                     juce::String (juce::roundToInt (scope::analysis::kAliasMayBeAudibleDb)) } };
     t.xName = "Tone (Hz)";
     for (const auto& s : m_scan.steps()) t.x.push_back (s.hz);
     // Enough to rebuild the verdict: a step counts where the plugin's
@@ -1004,7 +1035,9 @@ scope::exporting::Table HarmonicsView::scanTable() const
     t.add ("Aliasing (dB re tone)");
     t.add ("Input's own aliasing (dB re tone)");
     t.add ("Counts (1) or not (0)");
-    t.add ("Read (1) / n/a (2) / tone not clear (3) / no reading (4)");   // all added first: a reference across an add would dangle
+    t.add ("Read (1) / n/a (2) / tone not clear (3) / no reading (4)");
+    t.add ("Loudest fold below " + ViewTheme::fmtHz (scope::analysis::kAudibleAliasHz) + " (dB re tone)");
+    t.add ("Audible (1) or not (0)");   // all added first: a reference across an add would dangle
     for (size_t i = 0; i < m_scan.steps().size(); ++i)
     {
         const auto& s = m_scan.steps()[i];
@@ -1013,6 +1046,8 @@ scope::exporting::Table HarmonicsView::scanTable() const
             if (s.aliasDb > -300.0)    t.columns[0].values[i] = s.aliasDb;
             if (s.preAliasDb > -300.0) t.columns[1].values[i] = s.preAliasDb;
             t.columns[2].values[i] = s.aliases() ? 1.0 : 0.0;
+            if (s.audibleDb > -300.0) t.columns[4].values[i] = s.audibleDb;
+            t.columns[5].values[i] = s.audible() ? 1.0 : 0.0;
         }
         if (s.state != as::StepState::Pending) t.columns[3].values[i] = (double) (int) s.state;
     }

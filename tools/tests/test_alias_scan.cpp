@@ -450,3 +450,76 @@ TEST_CASE ("Alias scan: a plugin's latency, or an echo of the last step, doesn't
     const auto clean = as::verdictOf (scanStream ([] (double x) { return 0.7 * x; }, sr, 14400, 0.5));
     CHECK (clean.onset == -1);
 }
+
+TEST_CASE ("Alias scan: audible from the first read step whose loudest fold below 16 kHz reaches -75 dB, past a gap")
+{
+    using S = as::StepState;
+    auto step = [] (double hz, S st, double aliasDb, double audibleDb)
+    {
+        as::Step s; s.hz = hz; s.playedHz = hz; s.state = st; s.aliasDb = aliasDb; s.audibleDb = audibleDb; return s;
+    };
+    // Quieter than -75 dB, then a step that couldn't be read, then -75 dB: audible from there.
+    std::vector<as::Step> steps { step (500, S::Read, -90, -75.01), step (630, S::Blind, -300, -300),
+                                  step (800, S::Read, -70, -75.0), step (1000, S::Read, -50, -55) };
+    auto v = as::verdictOf (steps);
+    CHECK (v.audibleFrom == 2);
+    CHECK (v.text == "Aliasing starts at 1.0 kHz, audible from 800 Hz");
+    // A step not read says nothing, whatever it holds.
+    auto unread = step (500, S::NoTone, -300, -40);
+    CHECK_FALSE (unread.audible());
+    // No step reaches it: not said.
+    steps = { step (500, S::Read, -90, -80), step (630, S::Read, -50, -300) };
+    v = as::verdictOf (steps);
+    CHECK (v.audibleFrom == -1);
+    CHECK (v.text == "Aliasing starts at 630 Hz");
+    // Audible, though the total never reaches the line.
+    steps = { step (500, S::Read, -90, -80), step (630, S::Read, -65, -70) };
+    CHECK (as::verdictOf (steps).text == "No aliasing over the line up to 630 Hz, audible from 630 Hz");
+}
+
+TEST_CASE ("Alias scan: a step's audible fold is the engine's, less the tone's own")
+{
+    scope::HarmonicsEngine::Result r;
+    r.frames = r.preFrames = as::kStepFrames;
+    r.toneHz = 1000.0;
+    for (auto* h : { &r.pre, &r.post })
+    {
+        h->amp[0] = 0.5;
+        h->floorDb = -150.0;
+        h->aliasRead = true;
+        h->toneHz = 1000.0;
+    }
+    auto fold = [] (double hz, double db) { return an::Harmonics::Alias { hz, 0.5 * std::pow (10.0, db / 20.0), 0 }; };
+    an::keepFolds (r.post, { fold (20000.0, -45.0), fold (5000.0, -62.0), fold (9000.0, -70.0) });
+    auto s = as::readStep (1000.0, r);
+    CHECK (s.audibleDb == doctest::Approx (-62.0));
+    CHECK (s.audible());
+    an::keepFolds (r.pre, { fold (5000.0, -63.0) });
+    CHECK (as::readStep (1000.0, r).audibleDb == doctest::Approx (-70.0));
+    an::keepFolds (r.post, { fold (20000.0, -45.0) });
+    s = as::readStep (1000.0, r);
+    CHECK (s.audibleDb == -300.0);
+    CHECK_FALSE (s.audible());
+}
+
+TEST_CASE ("Alias scan: the audible fold is saved with each step, and a scan saved before it loads with none")
+{
+    as::Step s; s.hz = 800.0; s.playedHz = 801.0; s.state = as::StepState::Read; s.aliasDb = -70.0;
+    s.audibleDb = an::kAliasMayBeAudibleDb;
+    auto t = s; t.hz = 1000.0; t.audibleDb = an::kAliasMayBeAudibleDb - 0.0004;
+    const auto back = as::fromString (as::toString ({ s, t }));
+    REQUIRE (back.size() == 2);
+    CHECK (back[0] == s);
+    CHECK (back[1] == t);
+    CHECK (back[0].audible());
+    CHECK_FALSE (back[1].audible());
+    const auto old = as::fromString ("800,801,1,-70,-300;1000,1000,1,-50,-300");
+    REQUIRE (old.size() == 2);
+    CHECK (old[0].audibleDb == -300.0);
+    CHECK (as::verdictOf (old).text == "Aliasing starts at 1.0 kHz");
+    for (const char* bad : { "800,801,1,-70,-300,nan", "800,801,1,-70,-300,-60,1" })
+    {
+        CAPTURE (bad);
+        CHECK (as::fromString (bad).empty());
+    }
+}

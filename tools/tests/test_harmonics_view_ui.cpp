@@ -19,7 +19,9 @@ using scopetest::countHue;
 
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
+#include <vector>
 
 namespace
 {
@@ -463,16 +465,24 @@ TEST_CASE ("Harmonics: the title keeps its full width beside the signal segments
 
 namespace
 {
+// Folds (Hz, dB under the tone, from), loudest first, kept as the engine keeps them.
+struct FoldAt { double hz, db; int from; };
+void putFolds (scope::analysis::Harmonics& h, std::initializer_list<FoldAt> folds)
+{
+    std::vector<scope::analysis::Harmonics::Alias> found;
+    for (const auto& f : folds) found.push_back ({ f.hz, belowTone (h.amp[0], f.db), f.from });
+    scope::analysis::keepFolds (h, found);
+}
+
 // harmResult with the plugin folding two harmonics back: H7 to 13 kHz at
-// -70 dB and H5 to 23 kHz at -64 dB under the tone (a 5 kHz clip's).
+// -70 dB (so it may be heard) and H5 to 23 kHz at -64 dB under the tone (a
+// 5 kHz clip's).
 PostProcessor::HarmResult aliasResult()
 {
     auto r = harmResult();
     r.pre.aliasRead = r.post.aliasRead = true;
-    r.post.alias[0] = { 23000.0, belowTone (0.5, -64.0), 5 };
-    r.post.alias[1] = { 13000.0, belowTone (0.5, -70.0), 7 };
-    r.post.numAlias = 2;
-    r.post.aliasAmp = std::hypot (r.post.alias[0].amp, r.post.alias[1].amp);
+    r.pre.toneHz = r.post.toneHz = r.toneHz;
+    putFolds (r.post, { { 23000.0, -64.0, 5 }, { 13000.0, -70.0, 7 } });
     return r;
 }
 } // namespace
@@ -490,9 +500,9 @@ TEST_CASE ("Harmonics: the aliasing column, its label, its hover and the headlin
     r.v->setResultForTest (aliasResult());
     const double total = 20.0 * std::log10 (aliasResult().post.aliasAmp / 0.5);
     CHECK (r.v->barLabelForTest (HarmonicsView::kAliasCol) == juce::String (juce::roundToInt (total)));
-    CHECK (r.v->summary().text.endsWith ("aliasing " + juce::String (juce::roundToInt (total)) + " dB"));
+    CHECK (r.v->summary().text.endsWith ("aliasing may be audible: 13 kHz, 70 dB below the tone"));
     const auto rows = r.v->readoutForTest (HarmonicsView::kAliasCol);
-    REQUIRE (rows.size() == 5);
+    REQUIRE (rows.size() == 6);
     CHECK (rows[1].contains (juce::String (juce::roundToInt (total)) + " dB"));
     CHECK (rows[3].contains ("from H5"));
     CHECK (rows[3].endsWith ("-64 dB"));
@@ -563,9 +573,7 @@ TEST_CASE ("Harmonics: aliasing when the tone's folds hide, when it's all there 
 
     // The tone alone folds about as much (the host's own path): not the plugin's.
     auto both = aliasResult();
-    both.pre.alias[0] = both.post.alias[0];
-    both.pre.numAlias = 1;
-    both.pre.aliasAmp = both.post.aliasAmp * 0.9;
+    putFolds (both.pre, { { 23000.0, -64.5, 5 }, { 13000.0, -70.5, 7 } });
     r.v->setResultForTest (both);
     CHECK_FALSE (r.v->summary().text.contains ("alias"));
 
@@ -880,4 +888,70 @@ TEST_CASE ("Harmonics: the wheel over the scan plot doesn't zoom the bars hidden
     r.v->mouseDrag (harmMouseAt (*r.v, well.getX() + 300.0f, well.getY() + 150.0f));
     r.v->mouseUp   (harmMouseAt (*r.v, well.getX() + 300.0f, well.getY() + 150.0f));
     CHECK_FALSE (r.v->zoomForTest().zoomed());
+}
+
+TEST_CASE ("Harmonics: the headline says whether aliasing may be heard, by the loudest fold below 16 kHz")
+{
+    HarmRig r;
+    auto at = [] (double toneHz, std::initializer_list<FoldAt> folds)
+    {
+        auto res = harmResult();
+        res.toneHz = toneHz;
+        res.pre.aliasRead = res.post.aliasRead = true;
+        res.pre.toneHz = res.post.toneHz = toneHz;
+        putFolds (res.post, folds);
+        return res;
+    };
+    auto subline = [&r] { return r.v->summary().text.fromLastOccurrenceOf ("  -  ", false, false); };
+    auto hinted = [&r] { return r.v->readoutForTest (HarmonicsView::kAliasCol).contains (HarmonicsView::kOversamplingHint); };
+
+    // 6.7 kHz: a fold at 4.84 kHz, 61 dB down, below the note.
+    r.v->setResultForTest (at (6700.0, { { 21400.0, -47.5, 59 }, { 4840.0, -61.0, 57 }, { 8460.0, -64.0, 59 } }));
+    CHECK (subline() == "aliasing may be audible: 4.8 kHz, below the note, 61 dB below the tone");
+    CHECK_FALSE (r.v->summary().warn);
+    CHECK (hinted());
+
+    // Louder than -60 dB: likely heard, and the verdict warns.
+    r.v->setResultForTest (at (6700.0, { { 21400.0, -47.5, 59 }, { 8460.0, -52.0, 59 } }));
+    CHECK (subline() == "aliasing likely audible: 8.5 kHz, 52 dB below the tone");
+    CHECK (r.v->summary().warn);
+    CHECK (r.v->summary().text == "Adds mostly the 2nd harmonic  -  aliasing likely audible: 8.5 kHz, 52 dB below the tone");   // alone: it wouldn't fit beside the flavour
+    CHECK (hinted());
+
+    // 2 kHz: every fold above 17 kHz, -46 dB in all.
+    r.v->setResultForTest (at (2000.0, { { 17200.0, -48.0, 13 }, { 19300.0, -52.0, 15 }, { 23100.0, -56.0, 17 } }));
+    CHECK (subline() == "aliasing -46 dB, above hearing");
+    CHECK (r.v->summary().text == "Adds mostly the 2nd harmonic  -  even - smooth, warm  -  aliasing -46 dB, above hearing");
+    CHECK_FALSE (r.v->summary().warn);
+    CHECK_FALSE (hinted());
+
+    // Folds below 16 kHz, all quieter than -75 dB.
+    r.v->setResultForTest (at (2000.0, { { 17200.0, -48.0, 13 }, { 5000.0, -80.0, 21 } }));
+    CHECK (subline() == "no audible aliasing");
+    CHECK_FALSE (hinted());
+
+    // Blind: no verdict, as before.
+    auto blind = at (6700.0, { { 4840.0, -50.0, 57 } });
+    blind.post.aliasBlind = true;
+    r.v->setResultForTest (blind);
+    CHECK_FALSE (r.v->summary().text.contains ("audible"));
+    CHECK_FALSE (hinted());
+}
+
+TEST_CASE ("Harmonics in Scope: the longest aliasing line fits under the finding at the smallest window")
+{
+    scopetest::PostRig r;
+    auto& f = r.frame();
+    f.setSize (tk::size::windowMinW, tk::size::windowMinH);
+    const auto font = scope::theme::font (tk::font::subline);
+    const int room = f.layoutForTest().subline.getWidth();
+    // A warning says itself alone; the rest beside the flavour.
+    for (const juce::String line : { juce::String ("aliasing likely audible: 14.9 kHz, below the note, 60 dB below the tone"),
+                                     juce::String ("aliasing may be audible: 14.9 kHz, below the note, 75 dB below the tone"),
+                                     "odd - edgier, brighter" + scope::theme::separatorDot() + "aliasing -100 dB, above hearing",
+                                     "odd - edgier, brighter" + scope::theme::separatorDot() + "no audible aliasing" })
+    {
+        CAPTURE (line);
+        CHECK (scope::theme::textWidth (font, line) <= room);
+    }
 }

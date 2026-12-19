@@ -169,6 +169,7 @@ inline Frame frameFor (const Monitor& m)
 struct Verdict
 {
     juce::String text, heroLabel, heroValue, heroUnit;
+    bool warn = false;             // a result worth acting on: its subline says so in the warning colour
 };
 
 struct HeadlineFacts
@@ -183,11 +184,11 @@ struct HeadlineFacts
 
 // What the headline says. warn: a test signal or the difference replaces
 // what you hear (amber). compare: before/after is on. setup: a setup
-// problem to fix.
+// problem to fix. sublineWarn: the verdict is worth acting on.
 struct Headline
 {
     juce::String question, finding, subline, heroLabel, heroValue, heroUnit, status;
-    bool warn = false, compare = false, setup = false;
+    bool warn = false, compare = false, setup = false, sublineWarn = false;
 };
 
 inline const juce::String& bullet()
@@ -273,6 +274,7 @@ inline void putVerdict (Headline& t, const Verdict& s)
     t.heroLabel = s.heroLabel.toUpperCase();
     t.heroValue = s.heroValue;
     t.heroUnit  = s.heroUnit;
+    t.sublineWarn = s.warn;
 }
 
 inline Headline headline (const HeadlineFacts& f)
