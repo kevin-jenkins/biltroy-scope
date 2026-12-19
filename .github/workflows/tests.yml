@@ -7,6 +7,11 @@ name: Unit tests
 # Batch gate only: never runs per pull request. Reviewed PRs merge to main
 # after the local pre-push suites pass; this runs once over a batch of them,
 # on main, by hand: gh workflow run "Unit tests" --ref main
+#
+# Two jobs run side by side, and a run passes only when both do: the suites
+# (built with Ninja through sccache, cached in GitHub's Actions cache) and the
+# release build, which stays uncached on the Visual Studio generator, the way
+# a Windows release is built.
 on:
   workflow_dispatch:
 
@@ -22,6 +27,115 @@ jobs:
     env:
       # Same JUCE as the release builds.
       JUCE_REF: "8.0.12"
+      SCCACHE_VERSION: "v0.21.0"
+      SCCACHE_SHA256: "1a2b19e68170ce500784a9d252c2a63eeca37fe5649bccb6a6bc681072241a34"
+      SCCACHE_CACHE_SIZE: "1G"   # about 7 full builds; each run restores and saves all of it
+      SCCACHE_IDLE_TIMEOUT: "0"  # the server stays up through the suites, for the statistics step
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"   # a server that fails compiles without the cache
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE
+        id: juce-cache
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-${{ env.JUCE_REF }}
+
+      - name: Checkout JUCE (pinned)
+        if: steps.juce-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      # sccache from its release, pinned and checked: this repo runs only
+      # GitHub's own actions. Its local cache folder is kept in GitHub's
+      # Actions cache, one entry per run, each run starting from the newest.
+      - name: sccache
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $name = "sccache-$env:SCCACHE_VERSION-x86_64-pc-windows-msvc"
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          $url = "https://github.com/mozilla/sccache/releases/download/$env:SCCACHE_VERSION/$name.zip"
+          foreach ($try in 1..3) {
+            try { Invoke-WebRequest $url -OutFile $zip; break }
+            catch { if ($try -eq 3) { throw }; Start-Sleep -Seconds 10 }
+          }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:SCCACHE_SHA256) { throw "sccache download does not match its checksum" }
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          Add-Content $env:GITHUB_PATH (Join-Path $env:RUNNER_TEMP $name)
+
+      - name: Cache the compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: sccache-windows-${{ github.run_id }}
+          restore-keys: sccache-windows-
+
+      # The packaging tests compile the installer: in CI a missing Inno
+      # Setup fails them rather than skipping.
+      - name: Inno Setup 6 (the installer's compiler)
+        shell: powershell
+        run: |
+          $have = (Get-Command iscc -ErrorAction SilentlyContinue) -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -or (Test-Path "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          if (-not $have) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
+
+      # Ninja needs the MSVC environment that the Visual Studio generator
+      # finds by itself. The same Visual Studio the release job's generator
+      # picks: the newest installed that this CMake has a generator for.
+      # Only the variables vcvars64.bat adds or changes go to GITHUB_ENV.
+      - name: MSVC environment and Ninja
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $majors = (cmake -E capabilities | ConvertFrom-Json).generators.name |
+                    ForEach-Object { if ($_ -match '^Visual Studio (\d+) ') { [int]$Matches[1] } } | Sort-Object -Descending
+          $vs = $null
+          foreach ($m in $majors) {
+            $vs = & $vswhere -version "[$m.0,$($m + 1).0)" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($vs) { break }
+          }
+          if (-not $vs) { throw "no Visual Studio with the C++ tools that this CMake can generate for" }
+          Write-Host "MSVC from $vs"
+          $vars = cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed" }
+          $changed = @($vars | Where-Object {
+            $_ -match '^([^=]+)=(.*)$' -and [Environment]::GetEnvironmentVariable($Matches[1]) -ne $Matches[2]
+          })
+          [IO.File]::AppendAllLines($env:GITHUB_ENV, [string[]]$changed)
+          $env:PATH = ($vars | Where-Object { $_ -match '^Path=' }) -replace '^Path=', ''
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
+
+      # CMake reads the generator and the compiler launchers from the
+      # environment, so run-tests.ps1 runs unchanged and local builds keep
+      # their own generator.
+      - name: Build and run tests
+        shell: powershell
+        env:
+          CMAKE_GENERATOR: Ninja
+          CMAKE_C_COMPILER_LAUNCHER: sccache
+          CMAKE_CXX_COMPILER_LAUNCHER: sccache
+          SCCACHE_DIR: ${{ runner.temp }}/sccache
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
+
+      # Stopping the server prints its hit rate and leaves the cache folder
+      # complete for the save.
+      - name: sccache statistics
+        if: always()
+        shell: powershell
+        run: sccache --stop-server; exit 0   # never fails the run: with no server, compiles fell back uncached
+
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      JUCE_REF: "8.0.12"     # same JUCE as the suites and the release builds
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -46,10 +160,6 @@ jobs:
         run: |
           $have = (Get-Command iscc -ErrorAction SilentlyContinue) -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -or (Test-Path "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
           if (-not $have) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
-
-      - name: Build and run tests
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
 
       # The release path, built the way a Windows release is (CMake, the
       # plugin) and packaged with its checks (version, class IDs). A source
