@@ -14,7 +14,8 @@
     from its edges instead (stepLag): a tone, stepped or not, is no
     music to find a delay from.
 
-    The estimate itself (up to 70 ms at 192 kHz) runs on the tracker's own
+    The estimate itself (up to about 250 ms at 192 kHz, when only the
+    waveform can place the delay) runs on the tracker's own
     worker thread: update() hands it a copy of the window and, on a
     later tick, applies its answer, unless the tracking started over
     (reconfirm(), a new sample rate) since it was handed over.
