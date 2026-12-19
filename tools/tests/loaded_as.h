@@ -22,12 +22,14 @@ struct LoadedAs
 };
 
 // Counts what a processor tells its host: parameter changes (by index),
-// project changes and program changes.
+// finished gestures, project changes and program changes.
 struct HostWatch : juce::AudioProcessorListener
 {
-    int params = 0, changes = 0, programs = 0;
+    int params = 0, changes = 0, programs = 0, gestures = 0, open = 0;
     int lastIndex = -1;
     void audioProcessorParameterChanged (juce::AudioProcessor*, int index, float) override { ++params; lastIndex = index; }
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int) override { ++open; }
+    void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int) override { if (open-- == 1) ++gestures; }
     void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
     {
         if (d.nonParameterStateChanged) ++changes;

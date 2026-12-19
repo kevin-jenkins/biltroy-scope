@@ -249,6 +249,8 @@ TEST_CASE ("Scope UI: loaded as an AU, choosing a role or a channel bumps the ed
     CHECK (r->p.editsParameter()->get() == 2);
     CHECK (watch.params == 2);
     CHECK (watch.changes == 2);
-    CHECK (watch.programs == 0);
+    CHECK (watch.programs == 2);   // beside 2.0.2's program change
+    CHECK (watch.gestures == 2);
+    CHECK (watch.open == 0);
     r->p.removeListener (&watch);
 }

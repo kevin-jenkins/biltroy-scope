@@ -1,6 +1,6 @@
 // The hidden "edits" parameter: how Scope, loaded as an AU, has the host mark
-// the project changed when only a setting saved with it changed. JUCE's AU
-// wrapper passes on nothing else Logic or GarageBand act on. Only AU gets it,
+// the project changed when only a setting saved with it changed, beside
+// 2.0.2's program change, which alone hasn't been shown to. Only AU gets it,
 // it can't be automated, nothing reads it, and the saved state doesn't hold it.
 
 #include "doctest.h"
@@ -114,7 +114,7 @@ TEST_CASE ("Project edits: only an AU gets the edits parameter, and no host can 
     CHECK_FALSE (edits->isMetaParameter());
 }
 
-TEST_CASE ("Project edits: on AU a project change bumps the edits parameter and tells the host, with no program change")
+TEST_CASE ("Project edits: on AU a project change bumps the edits parameter as one gesture, beside a program change")
 {
     LoadedScope au (P::wrapperType_AudioUnit);
     HostWatch watch;
@@ -125,11 +125,13 @@ TEST_CASE ("Project edits: on AU a project change bumps the edits parameter and 
     CHECK (watch.params == 1);
     CHECK (watch.lastIndex == au.p->editsParameter()->getParameterIndex());
     CHECK (watch.changes == 1);
-    CHECK (watch.programs == 0);   // 2.0.2's program change is gone
+    CHECK (watch.programs == 1);   // 2.0.2's program change stays beside it
+    CHECK (watch.gestures == 1);   // one edit, begun and ended
+    CHECK (au.p->getProgramName (au.p->getCurrentProgram()) == BiltroyScopeProcessor::kProgramName);
     au.p->removeListener (&watch);
 }
 
-TEST_CASE ("Project edits: off AU a project change tells the host with the non-parameter flag alone")
+TEST_CASE ("Project edits: off AU a project change tells the host with the non-parameter flag alone, no parameter")
 {
     for (const auto w : { P::wrapperType_VST3, P::wrapperType_AAX })
     {
@@ -140,7 +142,7 @@ TEST_CASE ("Project edits: off AU a project change tells the host with the non-p
         s.p->tellProjectChanged();
         CHECK (watch.changes == 1);   // VST3: setDirty; AAX: a change to the session
         CHECK (watch.params == 0);
-        CHECK (watch.programs == 0);
+        CHECK (watch.programs == 0);   // the program change is AU's alone
         s.p->removeListener (&watch);
     }
 }

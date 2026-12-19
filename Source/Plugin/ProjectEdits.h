@@ -6,15 +6,16 @@
     did (the role, the channel, a stored curve, a tab's settings).
 
     VST3 and AAX act on ChangeDetails' non-parameter flag. JUCE's AU wrapper
-    passes on nothing for it that Logic or GarageBand acts on: a reported
-    program change didn't make GarageBand ask to save either. What AU hosts do
-    watch is a parameter's value. So, loaded as an AU, Scope has one
-    parameter, "edits", which it bumps on each such change:
+    drops that flag; on AU, scope::projectChanged adds a program change, which
+    has the wrapper send kAudioUnitProperty_ClassInfo, but no host has been
+    shown to ask to save for it. What AU hosts do watch is a user's edit to a
+    parameter. So, loaded as an AU, Scope also has one parameter, "edits",
+    which it bumps, as one gesture, on each such change:
       - not automatable: the AU wrapper flags it NonRealTime, so hosts offer
         no automation lane for it;
       - nothing reads it, so it changes no measurement and no audio;
-      - its value means nothing: a project may restore any count, and the
-        saved Scope state doesn't hold it.
+      - its value means nothing: JUCE's AU wrapper saves 0 for it in the
+        preset data and never restores that, and Scope's state doesn't hold it.
     VST3 and AAX get no parameter: their hosts list none from Scope, as before.
   ==============================================================================
 */
@@ -45,9 +46,11 @@ public:
     // A setting saved with the project changed. Message thread.
     void tell()
     {
-        m_proc.updateHostDisplay (projectChanged());
-        if (m_param != nullptr)
-            *m_param = (m_param->get() + 1) % kWrap;
+        m_proc.updateHostDisplay (projectChanged (m_proc.wrapperType));
+        if (m_param == nullptr) return;
+        m_param->beginChangeGesture();   // a user's edit, as AU hosts know one
+        *m_param = (m_param->get() + 1) % kWrap;
+        m_param->endChangeGesture();
     }
 
     // The parameter, or nullptr outside AU.
