@@ -203,6 +203,7 @@ private:
     void updateViews();
     void updateHeadline();
     juce::String computeDelayNote() const;
+    juce::String alignmentDelayNote (double sampleRate) const;   // the tabs that line Pre up sample by sample
     void setViewVisibility (int index);
     // Which view shows a tab (Harmonics: its shape's), every view in the
     // order they were added, and a tab's own Measure: its view's, or the

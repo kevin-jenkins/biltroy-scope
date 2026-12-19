@@ -318,6 +318,8 @@ So Post measures the delay from the audio itself, to the sample, and lines Pre u
 - *measuring plugin delay...*: it's still working it out. Give it a few seconds of audio.
 - *plugin delay not measurable on this sound, assuming none*: steady sounds (a held tone, a drone) don't give a delay to measure. For those sounds the delay doesn't change the reading.
 
+A measured delay of 10 ms or more reads *lined up for x ms, normal for external hardware or a lookahead plugin* instead, and on **EQ Curve** (one or two curves) the line reads *plugin delay x ms, normal for external hardware or a lookahead plugin*. A delay kept *as last measured*, or found from Waveform's test wave, keeps its usual line. Post finds delays up to 250 ms, which covers a round trip out of your interface and back through your host's external-effect insert: see [Measuring through your interface](external-hardware.md).
+
 ---
 
 ### Distortion Tab
