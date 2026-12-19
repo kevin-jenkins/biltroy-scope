@@ -21,7 +21,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstdlib>
 #include <cstring>
 
 namespace
@@ -188,20 +187,12 @@ TEST_CASE ("Segment name: Post reports a version clash only while another versio
 // the sandbox refuses POSIX names without the host's app group, and both
 // Scopes run in the host's one process.
 
-TEST_CASE ("Process segments: the sandbox is read from the environment, on macOS only")
+TEST_CASE ("Process segments: an unsandboxed process keeps the system's segments")
 {
-   #if JUCE_MAC
-    const char* kVar = "APP_SANDBOX_CONTAINER_ID";
-    const char* was = std::getenv (kVar);
-    const juce::String saved = was != nullptr ? juce::String (was) : juce::String();
-    ::setenv (kVar, "com.example.host", 1);
-    CHECK (scope::ProcessSegments::hostIsSandboxed());
-    ::unsetenv (kVar);
+    // The test runner holds no sandbox entitlement, as Logic, Live or any
+    // Windows host doesn't.
     CHECK_FALSE (scope::ProcessSegments::hostIsSandboxed());
-    if (was != nullptr) ::setenv (kVar, saved.toRawUTF8(), 1);
-   #else
-    CHECK_FALSE (scope::ProcessSegments::hostIsSandboxed());
-   #endif
+    CHECK_FALSE (scope::ProcessSegments::inUse());
 }
 
 TEST_CASE ("Process segments: one name is one zeroed block, kept, and never smaller than asked")

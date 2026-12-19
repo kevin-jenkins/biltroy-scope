@@ -12,7 +12,6 @@
 
 #include <clocale>
 #include <cmath>
-#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -153,19 +152,34 @@ TEST_CASE ("Snapshot: the button sits in the title bar beside About, its menu na
     CHECK (juce::File::createLegalFileName (name) == name);
 }
 
-// Under the macOS sandbox $HOME is the host's container; the save dialog
-// still opens in the user's own Documents.
-TEST_CASE ("Snapshot: the save dialog opens in the user's Documents, wherever $HOME points")
+// Outside a sandbox the user's account and `~` agree. (Under one, `~` is the
+// host's container; that needs a sandboxed host, the manual GarageBand check.)
+TEST_CASE ("Snapshot: the save dialog opens in the user's Documents")
 {
-    const auto documents = scope::snapshot::startFolder();
-    CHECK (documents == juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
-   #if JUCE_MAC
-    const juce::String home (std::getenv ("HOME"));
-    ::setenv ("HOME", "/tmp/Library/Containers/com.example.host/Data", 1);
-    CHECK (scope::snapshot::startFolder() == documents);
-    CHECK_FALSE (documents.getFullPathName().contains ("Containers"));
-    ::setenv ("HOME", home.toRawUTF8(), 1);
+    CHECK (scope::snapshot::startFolder() == juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
+}
+
+// The sandbox lets a host write only the file its save dialog picked.
+TEST_CASE ("Snapshot: a save writes the picked file in place, cut to length, making nothing beside it")
+{
+    const auto dir = juce::File::createTempFile ("scope-save");
+    REQUIRE (dir.createDirectory());
+    const auto f = dir.getChildFile ("graph.csv");
+    REQUIRE (f.replaceWithText ("an older, longer file"));
+    REQUIRE (scope::snapshot::writeInPlace (f, "ab", 2));
+    CHECK (f.loadFileAsString() == "ab");
+    CHECK (dir.findChildFiles (juce::File::findFilesAndDirectories, false, "*").size() == 1);
+   #if ! JUCE_WINDOWS
+    // A folder it may not add to, as the sandbox's: the picked file is still
+    // written, where writing a sibling first fails.
+    REQUIRE (dir.setReadOnly (true, false));
+    CHECK_FALSE (f.replaceWithData ("cd", 2));
+    CHECK (scope::snapshot::writeInPlace (f, "cd", 2));
+    CHECK (f.loadFileAsString() == "cd");
+    dir.setReadOnly (false, false);
    #endif
+    CHECK_FALSE (scope::snapshot::writeInPlace (dir, "x", 1));   // a folder isn't a file
+    dir.deleteRecursively();
 }
 
 TEST_CASE ("Snapshot: Save PNG writes the graph at twice its size, as drawn")

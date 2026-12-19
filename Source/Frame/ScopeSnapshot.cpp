@@ -52,6 +52,15 @@ juce::File startFolder()
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
 }
 
+bool writeInPlace (const juce::File& f, const void* data, size_t size)
+{
+    juce::FileOutputStream out (f);
+    if (out.failedToOpen() || ! out.setPosition (0) || ! out.truncate().wasOk()) return false;
+    const bool written = out.write (data, size);
+    out.flush();
+    return written && out.getStatus().wasOk();
+}
+
 namespace
 {
 void putLE (juce::uint8* p, juce::uint32 v, int bytes)

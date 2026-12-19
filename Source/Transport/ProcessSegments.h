@@ -17,7 +17,6 @@
 
 #include <atomic>
 #include <cstddef>
-#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -76,13 +75,12 @@ public:
         const int previous;
     };
 
-    // The sandbox names the app's container in every sandboxed process's
-    // environment; an unsandboxed one has no container. Read afresh: inUse()
-    // keeps its first answer.
+    // Whether the host process holds the app sandbox entitlement: JUCE's
+    // answer, the one its save dialog goes by too.
     static bool hostIsSandboxed()
     {
        #if JUCE_MAC
-        return std::getenv ("APP_SANDBOX_CONTAINER_ID") != nullptr;
+        return juce::SystemStats::isAppSandboxEnabled();
        #else
         return false;
        #endif
@@ -111,7 +109,9 @@ private:
         std::map<std::string, Block> blocks;
     };
 
-    static Store& store() { static Store s; return s; }
+    // Never destroyed: an audio thread or a late destructor may still write
+    // to a block while the binary's statics are torn down at quit.
+    static Store& store() { static Store& s = *new Store; return s; }
     static std::atomic<int>& forcedUse() { static std::atomic<int> f { kAuto }; return f; }
 };
 
