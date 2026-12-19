@@ -9,6 +9,7 @@
 #include "Post/PostProcessor.h"
 #include "post_ui.h"
 #include "Views/HammersteinView.h"
+#include "Plugin/ScopeUserSettings.h"
 #include "waits.h"
 
 #include <cmath>
@@ -219,3 +220,31 @@ TEST_CASE ("Kernels UI: the mode and the order survive save and reopen")
     CHECK (e3->content().thdView().isVisible());
     CHECK (c->getHammersteinOrder() == scope::hammerstein::kDefaultOrder);
 }
+
+TEST_CASE ("Kernels UI: no two kernels look alike, in either palette, and G1 is Post's")
+{
+    KernelRig r;
+    clickMode (r.thd().modeSegments(), Mode::Kernels);
+    for (const auto* pal : { "standard", "colourBlindSafe" })
+    {
+        CAPTURE (pal);
+        const auto style = scope::theme::plotStyle (*scope::UserSettings::find (pal));
+        r.kernel().setPlotStyle (style);
+        scope::HammersteinKernels k;
+        k.valid = true;
+        k.order = scope::hammerstein::kMaxOrder;
+        r.kernel().setResultForTest (k);
+        const auto items = r.kernel().legendForTest();
+        REQUIRE (items.size() == (size_t) scope::hammerstein::kMaxOrder);
+        CHECK (items[0].colour == style.post);
+        CHECK_FALSE (items[0].dashed);
+        for (size_t a = 0; a < items.size(); ++a)
+            for (size_t b = a + 1; b < items.size(); ++b)
+            {
+                CAPTURE (a);
+                CAPTURE (b);
+                CHECK_FALSE ((items[a].colour == items[b].colour && items[a].dashed == items[b].dashed));
+            }
+    }
+}
+

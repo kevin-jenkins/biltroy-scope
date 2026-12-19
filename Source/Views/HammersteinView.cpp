@@ -99,7 +99,7 @@ double HammersteinView::rateShown() const
     return m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
 }
 
-// 20 Hz up to the sweep's top, the level in dB, kSpanDb tall and topped
+// 20 Hz up to the kernels' top, the level in dB, kSpanDb tall and topped
 // 10 dB above the highest kernel.
 scope::plot::Plot HammersteinView::plot() const
 {
@@ -113,18 +113,24 @@ scope::plot::Plot HammersteinView::plot() const
         for (int i = 0; i < m_kernels.size(); ++i)
             if (m_kernels.ok (m, i) && m_kernels.db (m, i) > scope::hammerstein::kFloorDb) peak = std::max (peak, m_kernels.db (m, i));
     const float hi = std::isfinite (peak) ? (float) (10.0 * std::ceil (peak / 10.0) + 10.0) : 20.0f;
-    const double hiHz = std::min (scope::sweepdist::hiHz (rateShown()), scope::sweep::kGridHiHz);
+    // The kernels' grid: up to 20 kHz, or the sweep's top at a low rate.
+    const double hiHz = scope::sweep::gridHiHz (scope::sweep::planFor (rateShown(), scope::sweep::kLengths[0].seconds));
     return { m_style, geo, area, m_zoom.x (scope::plot::Axis::log (scope::sweepdist::kLoHz, hiHz)),
              m_zoom.y (scope::plot::Axis::linear (hi - kSpanDb, hi)) };
 }
 
-// G1 in Post's colour; G2 .. G6 in the drive-level family's colours, told
-// apart in every palette; G7 in the second curve's.
-juce::Colour HammersteinView::kernelColour (int m) const
+// G1 in Post's colour. The rest take the drive-level family's colours that
+// aren't Post's (the family shares some with the live curves), in turn; past
+// the last, the turn starts again dashed, so no two kernels look alike.
+HammersteinView::KernelStyle HammersteinView::kernelStyle (int m) const
 {
-    if (m <= 1) return m_style.post;
+    if (m <= 1) return { m_style.post, false };
+    std::vector<juce::Colour> own;
+    for (auto c : m_style.levels)
+        if (c != m_style.post && std::find (own.begin(), own.end(), c) == own.end()) own.push_back (c);
+    if (own.empty()) own.push_back (m_style.second);
     const int i = m - 2;
-    return i < (int) m_style.levels.size() ? m_style.levels[(size_t) i] : m_style.second;
+    return { own[(size_t) i % own.size()], i >= (int) own.size() };
 }
 
 juce::Path HammersteinView::kernelPath (const scope::plot::Plot& p, int m) const
@@ -151,8 +157,10 @@ void HammersteinView::drawCurves (juce::Graphics& g, const scope::plot::Plot& p)
     for (int m = m_kernels.order; m >= 1; --m)
     {
         const auto path = kernelPath (p, m);
-        if (m == 1) p.strokePost (g, path);
-        else        p.strokeLine (g, path, kernelColour (m), m_style.postStroke * 0.75f, false);
+        const auto k = kernelStyle (m);
+        if (m == 1)        p.strokePost (g, path);
+        else if (k.dashed) p.strokeReference (g, path, k.colour, 0);
+        else               p.strokeLine (g, path, k.colour, m_style.postStroke * 0.75f, false);
     }
 }
 
@@ -161,7 +169,10 @@ std::vector<scope::plot::LegendItem> HammersteinView::legend() const
     std::vector<scope::plot::LegendItem> items;
     if (! m_kernels.valid) return items;
     for (int m = 1; m <= m_kernels.order; ++m)
-        items.push_back ({ kernelName (m), kernelColour (m) });
+    {
+        const auto k = kernelStyle (m);
+        items.push_back ({ kernelName (m), k.colour, k.dashed });
+    }
     return items;
 }
 
@@ -234,7 +245,7 @@ void HammersteinView::drawCursor (juce::Graphics& g, const scope::plot::Plot& p)
     std::vector<scope::plot::Plot::CursorDot> dots;
     for (int m = 1; m <= m_kernels.order; ++m)
         if (m_kernels.ok (m, i))
-            dots.push_back ({ juce::jlimit (r.getY(), r.getBottom(), p.y (m_kernels.db (m, i))), kernelColour (m) });
+            dots.push_back ({ juce::jlimit (r.getY(), r.getBottom(), p.y (m_kernels.db (m, i))), kernelStyle (m).colour });
     if (dots.empty()) return;
     p.drawCursorLine (g, cx, dots);
     const auto rows = readoutRows (i);

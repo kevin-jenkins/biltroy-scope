@@ -82,7 +82,8 @@ private:
     juce::Rectangle<float> titleArea() const;      // between the mode segments and the order segments
     juce::Rectangle<float> explainerRect() const;
     scope::plot::Plot plot() const;
-    juce::Colour kernelColour (int m) const;       // G1 in Post's colour, the rest each its own
+    struct KernelStyle { juce::Colour colour; bool dashed = false; };
+    KernelStyle kernelStyle (int m) const;         // G1 in Post's colour; no two kernels alike
     juce::Path kernelPath (const scope::plot::Plot&, int m) const;
     void drawTitle   (juce::Graphics&, const scope::plot::Plot&) const;
     void drawCurves  (juce::Graphics&, const scope::plot::Plot&) const;
