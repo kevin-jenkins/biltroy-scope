@@ -5,6 +5,9 @@ name: macOS unit tests
 #
 # Batch gate only, like tests.yml: run by hand on main over a batch of
 # merged PRs: gh workflow run "macOS unit tests" --ref main
+#
+# The build goes through sccache, cached in GitHub's Actions cache. CMake
+# reads the launcher from the environment, so run-tests.ps1 runs unchanged.
 on:
   workflow_dispatch:
 
@@ -19,6 +22,7 @@ jobs:
     timeout-minutes: 60      # a hang would otherwise bill macOS minutes for 6 h
     env:
       JUCE_REF: "8.0.12"     # same JUCE as the Windows suite and the release builds
+      SCCACHE_GHA_ENABLED: "true"
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -38,6 +42,18 @@ jobs:
           ref: ${{ env.JUCE_REF }}
           path: JUCE
 
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
       - name: Build and run tests
         shell: pwsh
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: sccache
+          CMAKE_CXX_COMPILER_LAUNCHER: sccache
+          CMAKE_OBJC_COMPILER_LAUNCHER: sccache
+          CMAKE_OBJCXX_COMPILER_LAUNCHER: sccache
         run: ./tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE/JUCE"
+
+      - name: sccache statistics
+        if: always()
+        run: sccache --show-stats
