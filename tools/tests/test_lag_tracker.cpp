@@ -257,6 +257,47 @@ TEST_CASE ("Delay estimate: Pre's white noise through a distortion is found at i
         }
 }
 
+// The waveform search has no coarse answer to anchor it, so it must refuse
+// what it can't place: an echo as loud as the distortion (which is the
+// delay?), and noise that isn't Pre's at all.
+TEST_CASE ("Delay estimate: a distortion with an echo as loud as itself gives no answer, not the echo")
+{
+    const int n = scope::analysis::requiredLagSamples (scopetest::kSR) + 4800;
+    const auto pre  = scopetest::seededNoise (n, 3);
+    auto dry = scopetest::distorted (pre, scopetest::Distortion::SoftClip, 0);
+    for (auto& v : dry) v *= 0.95f;   // the echo a little louder: the top peak is the echo's
+    const auto post = scopetest::withEcho (dry, (int) (0.12 * scopetest::kSR), 1.0f / 0.95f);
+    CHECK (scope::analysis::estimateLag (pre.data(), post.data(), n, scopetest::kSR) == -1);
+}
+
+TEST_CASE ("Delay estimate: a distortion into a cabinet's low-pass is found, within the filter's delay")
+{
+    // The low-pass leaves PHAT's equal vote mostly empty bins: the plain
+    // correlation's peak answers, the filter's group delay late.
+    for (double sr : { 48000.0, 192000.0 })
+    {
+        CAPTURE (sr);
+        const int n = scope::analysis::requiredLagSamples (sr) + 4800;
+        const auto pre  = scopetest::seededNoise (n, 5);
+        const auto post = scopetest::cabinet (scopetest::distorted (pre, scopetest::Distortion::SoftClip, 100), 3000.0, sr);
+        const int e = scope::analysis::estimateLag (pre.data(), post.data(), n, sr);
+        CHECK (e >= 100);
+        CHECK (e <= 100 + (int) (0.0002 * sr));   // a 24 dB/oct low-pass at 3 kHz: about 0.15 ms
+    }
+}
+
+TEST_CASE ("Delay estimate: noise that isn't Pre's gives no answer")
+{
+    const int n = scope::analysis::requiredLagSamples (scopetest::kSR) + 4800;
+    for (unsigned seed = 1; seed <= 30; ++seed)
+    {
+        CAPTURE (seed);
+        const auto pre  = scopetest::seededNoise (n, seed);
+        const auto post = scopetest::distorted (scopetest::seededNoise (n, seed + 1000), scopetest::Distortion::SoftClip, 0);
+        CHECK (scope::analysis::estimateLag (pre.data(), post.data(), n, scopetest::kSR) == -1);
+    }
+}
+
 TEST_CASE ("LagTracker: a delay locked on before moves to the true one once Pre's noise plays through a distortion")
 {
     // Through Cubase's Distortion (no latency of its own), the EQ curve's
