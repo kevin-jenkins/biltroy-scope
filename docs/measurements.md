@@ -318,7 +318,7 @@ So Post measures the delay from the audio itself, to the sample, and lines Pre u
 - *measuring plugin delay...*: it's still working it out. Give it a few seconds of audio.
 - *plugin delay not measurable on this sound, assuming none*: steady sounds (a held tone, a drone) don't give a delay to measure. For those sounds the delay doesn't change the reading.
 
-A delay of 10 ms or more adds *normal for external hardware or a lookahead plugin* to that line, and on **EQ Curve** the same line gives the delay with it. Post finds delays up to 250 ms, which covers outboard gear through your host's external-effect insert: see [Measuring outboard hardware](external-hardware.md).
+A delay of 10 ms or more adds *normal for external hardware or a lookahead plugin* to that line, and on **EQ Curve** the same line gives the delay with it. Post finds delays up to 250 ms, which covers a round trip out of your interface and back through your host's external-effect insert: see [Measuring through your interface](external-hardware.md).
 
 ---
 
