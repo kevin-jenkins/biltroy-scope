@@ -125,6 +125,7 @@ target_sources(ScopeTests PRIVATE
     ${SCOPE_PRE_TESTS}
     "${TESTS_DIR}/test_scope_role.cpp"
     "${TESTS_DIR}/test_scope_processor.cpp"
+    "${TESTS_DIR}/test_project_edits.cpp"
     "${TESTS_DIR}/test_scope_theme.cpp"
     "${TESTS_DIR}/test_user_defaults.cpp"
     "${TESTS_DIR}/test_update_check.cpp"

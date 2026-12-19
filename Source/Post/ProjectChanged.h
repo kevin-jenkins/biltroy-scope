@@ -9,7 +9,8 @@
     alone. JUCE's AU wrapper ignores that flag: it acts only on latency,
     parameter-info and program changes. So on AU Scope reports a program
     change too, which has the wrapper tell the host its state changed
-    (kAudioUnitProperty_ClassInfo); Logic and GarageBand then ask to save.
+    (kAudioUnitProperty_ClassInfo). That alone may not make an AU host ask
+    to save, so Scope also bumps a hidden parameter (Plugin/ProjectEdits.h).
   ==============================================================================
 */
 

@@ -4,7 +4,6 @@
   ==============================================================================
 */
 
-#include "Post/ProjectChanged.h"
 #include "ScopeProcessor.h"
 #include "ScopeUserSettings.h"
 #if JUCE_WINDOWS
@@ -89,10 +88,7 @@ BiltroyScopeProcessor::BiltroyScopeProcessor()
     // A stored curve is saved with the project: Scope is what the host
     // sees, so Scope says the project changed. Only the curves: the editor's
     // view state (tab, size) is saved too, but changing it isn't an edit.
-    m_post->references().onChanged = [this]
-    {
-        updateHostDisplay (scope::projectChanged (wrapperType));
-    };
+    m_post->references().onChanged = [this] { tellProjectChanged(); };
     const juce::ScopedLock sl (liveLock());
     liveInstances().add (this);
 }

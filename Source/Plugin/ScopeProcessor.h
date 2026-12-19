@@ -22,6 +22,7 @@
 #include "Pre/PreProcessor.h"
 #include "Post/PostProcessor.h"
 #include "ScopeRole.h"
+#include "ProjectEdits.h"
 
 #include <optional>
 
@@ -101,6 +102,12 @@ public:
     // here or its window isn't open (only the host can open it).
     bool showPostWindow() const;
 
+    // A setting saved with the project changed, and no parameter carries it:
+    // tells the host, so it asks to save. Message thread.
+    void tellProjectChanged() { m_edits.tell(); }
+    // The hidden "edits" parameter that tells an AU host; nullptr outside AU.
+    const juce::AudioParameterInt* editsParameter() const { return m_edits.parameter(); }
+
     PreProcessor&  preProcessor()  { return *m_pre; }
     PostProcessor& postProcessor() { return *m_post; }
 
@@ -130,6 +137,7 @@ private:
 
     std::unique_ptr<PreProcessor>  m_pre;
     std::unique_ptr<PostProcessor> m_post;
+    scope::ProjectEdits            m_edits { *this };
 
 
     scope::SharedRegion   m_roleRegion;   // "BiltroyScopeRole"
