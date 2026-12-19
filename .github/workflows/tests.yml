@@ -7,6 +7,11 @@ name: Unit tests
 # Batch gate only: never runs per pull request. Reviewed PRs merge to main
 # after the local pre-push suites pass; this runs once over a batch of them,
 # on main, by hand: gh workflow run "Unit tests" --ref main
+#
+# Two jobs run side by side, and a run passes only when both do: the suites
+# (built with Ninja through sccache, cached in GitHub's Actions cache) and the
+# release build, which stays uncached on the Visual Studio generator, the way
+# a Windows release is built.
 on:
   workflow_dispatch:
 
@@ -22,6 +27,56 @@ jobs:
     env:
       # Same JUCE as the release builds.
       JUCE_REF: "8.0.12"
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE
+        id: juce-cache
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-${{ env.JUCE_REF }}
+
+      - name: Checkout JUCE (pinned)
+        if: steps.juce-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      # Ninja and sccache come from the environment (CMake reads
+      # CMAKE_GENERATOR and CMAKE_<LANG>_COMPILER_LAUNCHER), so run-tests.ps1
+      # runs unchanged and local builds keep their own generator. Ninja needs
+      # the MSVC environment the Visual Studio generator would find itself.
+      - name: MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Build and run tests
+        shell: powershell
+        env:
+          CMAKE_GENERATOR: Ninja
+          CMAKE_C_COMPILER_LAUNCHER: sccache
+          CMAKE_CXX_COMPILER_LAUNCHER: sccache
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
+
+      - name: sccache statistics
+        if: always()
+        shell: powershell
+        run: sccache --show-stats
+
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      JUCE_REF: "8.0.12"     # same JUCE as the suites and the release builds
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -46,10 +101,6 @@ jobs:
         run: |
           $have = (Get-Command iscc -ErrorAction SilentlyContinue) -or (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -or (Test-Path "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
           if (-not $have) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit 1 } }
-
-      - name: Build and run tests
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/tests/run-tests.ps1 -JuceDir "$env:GITHUB_WORKSPACE\JUCE"
 
       # The release path, built the way a Windows release is (CMake, the
       # plugin) and packaged with its checks (version, class IDs). A source
