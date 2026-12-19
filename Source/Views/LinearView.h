@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <functional>
 #include "ExportTable.h"
 #include "ViewTheme.h"
 #include "Post/PostProcessor.h"
@@ -222,8 +223,16 @@ private:
     juce::StringArray readoutRows (double hz, double fLo, double fHi) const;
     bool storable() const;
     bool judged (const Curve& c) const;   // the verdict can read it: scope::coherence::judged
-    bool cantMap() const;   // settled, and no curve judged: the output doesn't follow the input
-    static ViewTheme::Summary unmeasurableSummary (int nCurves);
+    bool anyJudged() const;
+    void noteJudged();
+    bool cantMap() const;   // no curve judged for kSettleFrames frames: the output doesn't follow the input
+    bool anyBandBin (const std::function<bool (int, size_t)>& f) const;
+    bool anyDrawn() const;
+    bool outputSilent() const;
+    // Level a curve reads when the output is digital silence (the engines' floor,
+    // -180 dB), clear of a stereo solve that failed (-120 dB).
+    static constexpr float kSilentDb = -150.0f;
+    static ViewTheme::Summary unmeasurableSummary (int nCurves, bool silent);
     scope::coherence::JudgeBand judgeBand() const;
     juce::Colour storedColour (int curve) const;   // a stored curve's colour
     std::optional<scope::refs::Curve> captureCurve() const;   // what Store keeps
@@ -279,6 +288,7 @@ private:
     PostProcessor::MeasResult       m_meas;     // one-curve mode
     PostProcessor::StereoMeasResult m_stMeas;   // two-curve mode
     int    m_frames = 0;                       // frames behind what is shown
+    int    m_judgedAtFrame = 0;                // m_frames when a curve was last judged: noteJudged
     double m_sampleRate = 0.0;
     int    m_n = PostProcessor::kEqFftDefault;   // FFT size of what is shown
     Curve  m_curve[2];                         // [1] used in two-curve mode only

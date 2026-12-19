@@ -418,7 +418,19 @@ void LinearView::update()
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     for (int i = 0; i < nCurves; ++i)
         derivePhase (m_curve[i], phase[i], latency);
+    noteJudged();
     syncStoreEnabled();
+}
+
+// Remembers the last settled frame any curve was judged at (or a new
+// measurement's start), so cantMap() waits kSettleFrames from it: a curve
+// whose coherence hovers near the bar doesn't flicker between a reading and
+// the warning. Before it settles, a few frames' coherence crosses the bar by
+// chance somewhere, so a reading then doesn't count.
+void LinearView::noteJudged()
+{
+    if (m_frames < m_judgedAtFrame || (m_frames >= kSettleFrames && anyJudged()))
+        m_judgedAtFrame = m_frames;
 }
 
 // Hairline cursor: hover to read values; click to lock/unlock. Live across
@@ -680,7 +692,7 @@ juce::String LinearView::wellMessage() const
              : juce::String (Names::kPressMeasure) + " - Pre plays a sweep at each drive level in turn, and each level's curve is drawn";
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     if (nCurves == 2 && m_proc.isStereoMeasureBlocked()) return kMonoBusText;
-    if (cantMap()) return Names::kCurveNotFollowedHelp;
+    if (cantMap() && ! outputSilent() && ! anyDrawn()) return Names::kCurveNotFollowedHelp;   // a bright curve keeps its cursor
     if (m_frames > 0) return {};
     return nCurves == 2 ? juce::String (Names::kPressMeasure) + " - Pre plays separate noise on L and R to map both curves"
                         : juce::String (Names::kPressMeasure) + " - Pre plays noise through your plugin to map its EQ curve";
@@ -860,22 +872,54 @@ void LinearView::drawWellMessage (juce::Graphics& g, const scope::plot::Plot& ma
     g.drawFittedText (msg, magP.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 3);
 }
 
-// No curve has a frequency trusted, and the measurement has settled: the
-// output doesn't follow the input, however long it averages.
+bool LinearView::anyJudged() const
+{
+    for (int i = 0; i < ((m_curves == CurvesOne) ? 1 : 2); ++i)
+        if (judged (m_curve[i])) return true;
+    return false;
+}
+
+// No curve has had a frequency judged for kSettleFrames frames: the output
+// doesn't follow the input, however long it averages.
 bool LinearView::cantMap() const
 {
-    if (m_byLevel || m_frames < kSettleFrames) return false;
-    const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
-    for (int i = 0; i < nCurves; ++i)
-        if (judged (m_curve[i])) return false;
-    return true;
+    return ! m_byLevel && m_frames - m_judgedAtFrame >= kSettleFrames && ! anyJudged();
+}
+
+// Calls f (curve, bin) for each bin of each shown curve in the band the
+// verdict judges, until it returns true; true if it did.
+bool LinearView::anyBandBin (const std::function<bool (int, size_t)>& f) const
+{
+    const auto band = judgeBand();
+    if (! scope::coherence::validBand (band)) return false;
+    for (int i = 0; i < ((m_curves == CurvesOne) ? 1 : 2); ++i)
+        for (size_t k = 1; k < m_curve[i].magDb.size() && k < m_curve[i].coh.size(); ++k)
+        {
+            const double hz = (double) k * band.sampleRate / band.fftSize;
+            if (hz >= scope::coherence::kJudgeLoHz && hz <= band.topHz && f (i, k)) return true;
+        }
+    return false;
+}
+
+// Some of the band is drawn bright, so the cursor reads it.
+bool LinearView::anyDrawn() const
+{
+    return anyBandBin ([this] (int i, size_t k) { return trusted (i, k, k, k); });
+}
+
+// Every bin of the band at the level a silent output measures at.
+bool LinearView::outputSilent() const
+{
+    const bool loud = anyBandBin ([this] (int i, size_t k) { return m_curve[i].magDb[k] > kSilentDb; });
+    return ! loud && scope::coherence::validBand (judgeBand());
 }
 
 // The headline when cantMap(): the finding and why, as a warning.
-ViewTheme::Summary LinearView::unmeasurableSummary (int nCurves)
+ViewTheme::Summary LinearView::unmeasurableSummary (int nCurves, bool silent)
 {
-    ViewTheme::Summary s { juce::String (nCurves == 1 ? Names::kCantMapCurve : Names::kCantMapCurves)
-                           + "  -  " + Names::kCurveNotFollowed };
+    ViewTheme::Summary s { silent ? juce::String (Names::kEqOutputSilent)
+                                  : juce::String (nCurves == 1 ? Names::kCantMapCurve : Names::kCantMapCurves)
+                                      + "  -  " + Names::kCurveNotFollowed };
     s.warn = true;
     return s;
 }
@@ -914,7 +958,7 @@ ViewTheme::Summary LinearView::summary() const
     // Nothing trusted yet: still settling. Nothing trusted after a while:
     // the output doesn't follow the input. One curve trusted and the other
     // not after a while: that one has no signal of its own to measure.
-    if (cantMap()) return unmeasurableSummary (nCurves);
+    if (cantMap()) return unmeasurableSummary (nCurves, outputSilent());
     if (nTrusted == 0 || (nTrusted < nCurves && m_frames < kSettleFrames))
         return { "Measuring... keep playback running." };
     for (int i = 0; i < nCurves; ++i)

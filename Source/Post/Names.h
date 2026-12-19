@@ -38,7 +38,8 @@ namespace Names
     // over the plot, why and what to do instead.
     inline constexpr const char* kCantMapCurve  = "Can't map an EQ curve";
     inline constexpr const char* kCantMapCurves = "Can't map either EQ curve";
-    inline constexpr const char* kCurveNotFollowed = "the output doesn't follow the input: a distorting plugin, or a wrong delay";
+    inline constexpr const char* kCurveNotFollowed = "output doesn't follow input (distortion or a wrong delay)  -  lower LEVEL or drive";
+    inline constexpr const char* kEqOutputSilent   = "Your plugin's output is silent  -  there is no curve to map: is it muted, or gating the noise?";
     inline constexpr const char* kCurveNotFollowedHelp =
         "The output doesn't follow the input closely enough at any frequency. A distorting plugin does this, "
         "or Pre and Post aren't lined up (check the plugin delay above). "
