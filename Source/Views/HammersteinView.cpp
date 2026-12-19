@@ -37,13 +37,35 @@ HammersteinView::HammersteinView (PostProcessor& p) : m_proc (p)
         b.onClick = [this, i, order] { if (m_orderBtn[(size_t) i].getToggleState()) chooseOrder (order); };
         addAndMakeVisible (b);
     }
-    syncOrder();
+    for (int i = 0; i < scope::sweep::kNumLengths; ++i)
+    {
+        auto& b = m_lengthBtn[(size_t) i];
+        b.setButtonText (scope::sweep::kLengths[i].name);
+        b.setTooltip ("Sweep length: longer reads lower kernels at the bottom and averages more noise away");
+        b.setClickingTogglesState (true);
+        b.setRadioGroupId (7201);
+        b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)
+                           | (i + 1 < scope::sweep::kNumLengths ? juce::Button::ConnectedOnRight : 0));
+        b.onClick = [this, i] { if (m_lengthBtn[(size_t) i].getToggleState()) chooseLength (i); };
+        addAndMakeVisible (b);
+    }
+    syncButtons();
 }
 
-void HammersteinView::syncOrder()
+void HammersteinView::setPlotStyle (const scope::plot::PlotStyle& s)
 {
-    const int order = std::max (kLowestOrder, m_proc.getHammersteinOrder());
+    m_style = s;
+    m_kernelStyle = stylesFor (s);
+    repaint();
+}
+
+void HammersteinView::syncButtons()
+{
+    const int order = juce::jlimit (kLowestOrder, scope::hammerstein::kMaxOrder, m_proc.getHammersteinOrder());
     m_orderBtn[(size_t) (order - kLowestOrder)].setToggleState (true, juce::dontSendNotification);
+    const int len = m_proc.getSweepLength();
+    for (int i = 0; i < scope::sweep::kNumLengths; ++i)
+        m_lengthBtn[(size_t) i].setToggleState (i == len, juce::dontSendNotification);
 }
 
 void HammersteinView::chooseOrder (int order)
@@ -54,18 +76,30 @@ void HammersteinView::chooseOrder (int order)
     if (onOrderChanged) onOrderChanged();
 }
 
-// The mode segments at the title row's left, the orders at its right.
+// As the THD view's lengths: the processor drops the capture under way, and
+// Pre must hear of it (the editor sends the command).
+void HammersteinView::chooseLength (int index)
+{
+    if (index == m_proc.getSweepLength()) return;
+    m_proc.setSweepLength (index);
+    if (onMeasureChanged) onMeasureChanged();
+}
+
+// The mode segments at the title row's left; the lengths, then the orders, at its right.
 void HammersteinView::resized()
 {
     auto row = titleRow().toNearestInt();
     m_modeSeg.setBounds (row.withWidth (m_modeSeg.preferredWidth()));
     for (int i = kNumOrders - 1; i >= 0; --i)
         m_orderBtn[(size_t) i].setBounds (row.removeFromRight (kOrderW).withSizeKeepingCentre (kOrderW, TitleRow::kSegmentH));
+    row.removeFromRight (kGroupGap);
+    for (int i = scope::sweep::kNumLengths - 1; i >= 0; --i)
+        m_lengthBtn[(size_t) i].setBounds (row.removeFromRight (kLengthW).withSizeKeepingCentre (kLengthW, TitleRow::kSegmentH));
 }
 
 void HammersteinView::update()
 {
-    syncOrder();
+    syncButtons();
     const float progress = m_proc.getSweepProgress();
     const bool  running  = m_proc.isSweepRunning() && m_proc.isSweepMeasuring() && ! m_proc.isDriveFamilyOn();
     bool changed = progress != m_progress || running != m_running;
@@ -84,7 +118,7 @@ void HammersteinView::update()
 juce::Rectangle<float> HammersteinView::titleArea() const
 {
     auto r = titleRow().withTrimmedLeft ((float) (m_modeSeg.preferredWidth() + DistortionModeSegments::kGapAfter));
-    r.setRight (juce::jmax (r.getX(), (float) m_orderBtn[0].getX() - 8.0f));
+    r.setRight (juce::jmax (r.getX(), (float) m_lengthBtn[0].getX() - (float) kGroupGap));
     return r;
 }
 
@@ -122,15 +156,17 @@ scope::plot::Plot HammersteinView::plot() const
 // G1 in Post's colour. The rest take the drive-level family's colours that
 // aren't Post's (the family shares some with the live curves), in turn; past
 // the last, the turn starts again dashed, so no two kernels look alike.
-HammersteinView::KernelStyle HammersteinView::kernelStyle (int m) const
+std::array<HammersteinView::KernelStyle, scope::hammerstein::kMaxOrder> HammersteinView::stylesFor (const scope::plot::PlotStyle& s)
 {
-    if (m <= 1) return { m_style.post, false };
     std::vector<juce::Colour> own;
-    for (auto c : m_style.levels)
-        if (c != m_style.post && std::find (own.begin(), own.end(), c) == own.end()) own.push_back (c);
-    if (own.empty()) own.push_back (m_style.second);
-    const int i = m - 2;
-    return { own[(size_t) i % own.size()], i >= (int) own.size() };
+    for (auto c : s.levels)
+        if (c != s.post && std::find (own.begin(), own.end(), c) == own.end()) own.push_back (c);
+    if (own.empty()) own.push_back (s.second);
+    std::array<KernelStyle, scope::hammerstein::kMaxOrder> styles;
+    styles[0] = { s.post, false };
+    for (int i = 0; i + 1 < scope::hammerstein::kMaxOrder; ++i)
+        styles[(size_t) i + 1] = { own[(size_t) i % own.size()], i >= (int) own.size() };
+    return styles;
 }
 
 juce::Path HammersteinView::kernelPath (const scope::plot::Plot& p, int m) const
@@ -181,9 +217,13 @@ juce::String HammersteinView::statusText() const
 {
     if (m_proc.isSweepMeasuring() && m_proc.isDriveFamilyOn())
         return "The sweep is busy measuring drive levels for the EQ curve tab. Measure here takes it back.";
-    if (m_running)
-        return "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%";
-    if (m_proc.isSweepMeasuring() && ! m_kernels.valid) return "Waiting for Pre to play the sweep";
+    // As the THD view: a sweep in progress always shows, with the routing
+    // hint from the last capture; then the hint; then a wait for Pre.
+    if (m_proc.isSweepMeasuring() && m_running)
+        return "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
+             + (notHearingPre() ? juce::String ("  -  ") + Names::kNotHearingPre : juce::String());
+    if (notHearingPre()) return Names::kNotHearingPre;
+    if (m_proc.isSweepMeasuring()) return "Waiting for Pre to play the sweep";
     if (! m_kernels.valid)
         return juce::String (Names::kPressMeasure) + " - the kernels are solved from the sweep's harmonics";
     return {};
@@ -196,7 +236,7 @@ void HammersteinView::drawStatus (juce::Graphics& g, const scope::plot::Plot& p)
     if (text.isNotEmpty())
     {
         g.setColour (m_style.legendText);
-        if (! m_kernels.valid)
+        if (! m_kernels.valid && ! m_proc.isSweepMeasuring() && ! notHearingPre())
         {
             g.setFont (m_style.messageFont);
             g.drawFittedText (text, r.reduced (20.0f).toNearestInt(), juce::Justification::centred, 2);
@@ -305,7 +345,13 @@ ViewTheme::Summary HammersteinView::summary() const
         for (int i = 0; i < m_kernels.size(); ++i)
             if (m_kernels.ok (m, i) && m_kernels.db (m, i) > peak) { peak = m_kernels.db (m, i); strongest = m; }
     const auto model = "Hammerstein model to order " + juce::String (m_kernels.order);
-    if (strongest == 0) return { model + "  -  no kernel past the linear one was read" };
+    if (strongest == 0)
+    {
+        bool linear = false;
+        for (int i = 0; i < m_kernels.size() && ! linear; ++i) linear = m_kernels.ok (1, i);
+        return { model + (linear ? "  -  no kernel past the linear one stands clear of the noise"
+                                 : "  -  no kernel stands clear of the noise: is the plugin passing the sweep?") };
+    }
     return { model + "  -  the strongest past the linear is " + kernelName (strongest) + ", peaking at " + dbText (peak) };
 }
 
@@ -314,14 +360,23 @@ scope::exporting::Table HammersteinView::exportTable() const
     scope::exporting::Table t;
     t.settings = { { "Sample rate (Hz)", juce::String (rateShown(), 0) },
                    { "Model order", juce::String (m_kernels.order) } };
+    if (m_kernels.valid)   // the kernels scale with it: G_m is read per A^(m-1)
+        t.settings.push_back ({ "Sweep peak (dBFS)", juce::String (juce::Decibels::gainToDecibels (m_kernels.inputPeak, -300.0), 1) });
     t.xName = "Frequency (Hz)";
     if (! m_kernels.valid) return t;
     t.x = m_kernels.freqHz;
     for (int m = 1; m <= m_kernels.order; ++m)
     {
-        auto& col = t.add (kernelName (m) + " (dB)").values;
-        for (int i = 0; i < m_kernels.size() && i < (int) col.size(); ++i)
-            if (m_kernels.ok (m, i)) col[(size_t) i] = m_kernels.db (m, i);
+        t.add (kernelName (m) + " (dB)");
+        t.add (kernelName (m) + " phase (deg)");   // after both adds: an add moves the columns
+        auto& level = t.columns[t.columns.size() - 2].values;
+        auto& phase = t.columns.back().values;
+        for (int i = 0; i < m_kernels.size() && i < (int) level.size(); ++i)
+            if (m_kernels.ok (m, i))
+            {
+                level[(size_t) i] = m_kernels.db (m, i);
+                phase[(size_t) i] = juce::radiansToDegrees (std::arg (m_kernels.kernel[(size_t) (m - 1)][(size_t) i]));
+            }
     }
     return t;
 }

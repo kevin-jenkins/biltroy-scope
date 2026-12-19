@@ -70,8 +70,6 @@ juce::String levelText (float pct)
 constexpr int    kLegacyBins = 120;
 constexpr double kLegacyLoHz = 50.0, kLegacyHiHz = 5000.0;
 
-const char* const kNotHearingPre = "Post isn't hearing Pre's sweep - check the routing (Pre before the plugin, Post after it, on the same track)";
-
 // THD read clear of the floor at point i (not "<fl").
 bool thdRead (const scope::SweepDistortion& d, int i) { return d.thdOk[(size_t) i] && ! d.thdFl[(size_t) i]; }
 
@@ -394,8 +392,8 @@ juce::String ThdSweepView::statusText() const
     // capture, goes with it.
     if (m_proc.isSweepMeasuring() && m_running)
         return "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
-             + (notHearingPre() ? juce::String ("  -  ") + kNotHearingPre : juce::String());
-    if (notHearingPre()) return kNotHearingPre;
+             + (notHearingPre() ? juce::String ("  -  ") + Names::kNotHearingPre : juce::String());
+    if (notHearingPre()) return Names::kNotHearingPre;
     if (m_proc.isSweepMeasuring()) return "Waiting for Pre to play the sweep";
     if (! m_dist.valid)
         return juce::String (Names::kPressMeasure) + " - Pre plays a sweep from 20 Hz up and every harmonic is read from it";
@@ -516,7 +514,7 @@ void ThdSweepView::mouseDoubleClick (const juce::MouseEvent& e)
 
 ViewTheme::Summary ThdSweepView::summary() const
 {
-    if (notHearingPre()) return { kNotHearingPre };
+    if (notHearingPre()) return { Names::kNotHearingPre };
     double sum = 0.0; int n = 0, under = 0; float hi = 0.0f; double hiHz = 0.0;
     for (int i = 0; i < m_dist.size(); ++i)
     {

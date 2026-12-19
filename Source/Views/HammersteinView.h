@@ -16,10 +16,10 @@
 //==============================================================================
 // The Distortion tab's Kernels mode: the Hammerstein kernels G1 .. GN of the
 // last sweep, each one's magnitude against frequency, on the shared plot.
-// The order (2 .. 7) is chosen at the title row's right. The kernels are
-// the processor's (getHammerstein, Hammerstein.h), solved from the same
-// sweep the THD view reads: the view draws and forwards input only. Measure
-// and the sweep's length stay the tab's (ThdSweepView).
+// The sweep's length and the order (2 .. 7) are chosen at the title row's
+// right. The kernels are the processor's (getHammerstein, Hammerstein.h),
+// solved from the same sweep the THD view reads: the view draws and
+// forwards input only. Measure stays the dock's.
 //==============================================================================
 class HammersteinView : public juce::Component,
                         public scope::exporting::Source
@@ -31,14 +31,15 @@ public:
     void resized () override;
     void update  ();                      // timer: new kernels, the sweep's progress
     ViewTheme::Summary summary() const;   // one-line verdict for the headline
-    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
-    // Frequency, then each kernel's level where it was read.
+    void setPlotStyle (const scope::plot::PlotStyle& s);
+    // Frequency, then each kernel's level and phase where it stands clear of the noise.
     scope::exporting::Table exportTable() const override;
 
     DistortionModeSegments& modeSegments() noexcept { return m_modeSeg; }
-    // The order shown (the processor's), without telling anyone.
-    void syncOrder();
-    std::function<void()> onOrderChanged;   // an order segment clicked
+    // The order and sweep length shown (the processor's), without telling anyone.
+    void syncButtons();
+    std::function<void()> onOrderChanged;     // an order segment clicked
+    std::function<void()> onMeasureChanged;   // a new sweep length: Pre must hear of it
 
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
@@ -66,6 +67,7 @@ public:
     void setResultForTest (const scope::HammersteinKernels& k) { m_kernels = k; repaint(); }
     const scope::HammersteinKernels& resultForTest() const { return m_kernels; }
     juce::TextButton& orderButtonForTest (int order) { return m_orderBtn[(size_t) (order - kLowestOrder)]; }
+    juce::TextButton& lengthButtonForTest (int index) { return m_lengthBtn[(size_t) index]; }
     juce::String explainerForTest() const { return kExplainer; }
     juce::Rectangle<float> explainerRectForTest() const { return explainerRect(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
@@ -77,13 +79,14 @@ public:
     scope::plot::Zoom& zoomForTest() noexcept { return m_zoom; }
 
 private:
-    static constexpr int kOrderW = 30;
+    static constexpr int kOrderW = 30, kLengthW = 48, kGroupGap = 10;
     juce::Rectangle<float> titleRow() const { return TitleRow::in (getLocalBounds()); }
-    juce::Rectangle<float> titleArea() const;      // between the mode segments and the order segments
+    juce::Rectangle<float> titleArea() const;      // between the mode segments and the length segments
     juce::Rectangle<float> explainerRect() const;
     scope::plot::Plot plot() const;
     struct KernelStyle { juce::Colour colour; bool dashed = false; };
-    KernelStyle kernelStyle (int m) const;         // G1 in Post's colour; no two kernels alike
+    static std::array<KernelStyle, scope::hammerstein::kMaxOrder> stylesFor (const scope::plot::PlotStyle&);
+    KernelStyle kernelStyle (int m) const { return m_kernelStyle[(size_t) (juce::jlimit (1, scope::hammerstein::kMaxOrder, m) - 1)]; }
     juce::Path kernelPath (const scope::plot::Plot&, int m) const;
     void drawTitle   (juce::Graphics&, const scope::plot::Plot&) const;
     void drawCurves  (juce::Graphics&, const scope::plot::Plot&) const;
@@ -91,13 +94,16 @@ private:
     void drawCursor  (juce::Graphics&, const scope::plot::Plot&) const;
     std::vector<scope::plot::LegendItem> legend() const;
     juce::String statusText() const;
+    bool notHearingPre() const { return m_proc.sweepStatus() == scope::SweepStatus::NotHearingPre; }
     juce::StringArray readoutRows (int i) const;
     int pointAt (double hz) const;
     double rateShown() const;
     void chooseOrder (int order);
+    void chooseLength (int index);
 
     PostProcessor& m_proc;
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
+    std::array<KernelStyle, scope::hammerstein::kMaxOrder> m_kernelStyle = stylesFor (m_style);
     scope::HammersteinKernels m_kernels;
     uint32_t m_gen = 0;
     float    m_progress = 0.0f;
@@ -107,6 +113,7 @@ private:
 
     DistortionModeSegments m_modeSeg;
     std::array<juce::TextButton, kNumOrders> m_orderBtn;
+    std::array<juce::TextButton, scope::sweep::kNumLengths> m_lengthBtn;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HammersteinView)
 };

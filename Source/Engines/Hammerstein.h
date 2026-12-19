@@ -22,7 +22,10 @@
     A kernel is read at F only where every harmonic it is solved from was
     read there: a higher order needs higher harmonics, which the sweep
     resolves only higher up (sweep::kMinWindowCycles), so a lower order
-    reaches lower frequencies. Plain C++ on the analysed result: no JUCE,
+    reaches lower frequencies. And it counts only where it stands clear of
+    its own noise floor: each harmonic's floor, carried through the same
+    solve. Dividing by A^(m-1) magnifies a quiet sweep's noise most in the
+    top orders, so a linear plugin's G7 is noise, never a curve. Plain C++ on the analysed result: no JUCE,
     no threads; the sweep analyser runs it beside the THD.
   ==============================================================================
 */
@@ -53,6 +56,10 @@ namespace hammerstein
     // and the top order's small weight (1/64 for G7) magnifies that into
     // every kernel solved from it.
     inline constexpr double kLowEdgeMargin = 1.5;
+    // The least floor a harmonic response is given, relative to the
+    // sweep: a bit-exact capture reads no noise at all, yet its float
+    // rounding still leaves a residue this far under the sweep.
+    inline constexpr double kMinFloor = 1.0e-6;   // -120 dB
 
     inline int clampOrder (int order) { return std::clamp (order, kMinOrder, kMaxOrder); }
 
@@ -90,12 +97,19 @@ struct HammersteinKernels
     double   inputPeak = 0.0;        // A: the sweep's peak in Pre's capture (linear)
     std::vector<double> freqHz;
     std::array<std::vector<std::complex<double>>, hammerstein::kMaxOrder> kernel;
-    std::array<std::vector<uint8_t>, hammerstein::kMaxOrder> kernelOk;
+    std::array<std::vector<uint8_t>, hammerstein::kMaxOrder> kernelOk;     // solved: its harmonics were read
+    std::array<std::vector<double>,  hammerstein::kMaxOrder> kernelFloor;  // |G_m| the noise alone would read
+    std::array<std::vector<uint8_t>, hammerstein::kMaxOrder> kernelClear;  // solved, and clear of that floor
 
     int  size() const { return (int) freqHz.size(); }
-    bool ok (int m, int i) const
+    bool solved (int m, int i) const
     {
         return m >= 1 && m <= order && kernelOk[(size_t) (m - 1)][(size_t) i] != 0;
+    }
+    // A kernel worth showing at i: solved, and clear of its noise floor.
+    bool ok (int m, int i) const
+    {
+        return solved (m, i) && kernelClear[(size_t) (m - 1)][(size_t) i] != 0;
     }
     double db (int m, int i) const
     {
@@ -106,8 +120,14 @@ struct HammersteinKernels
 
 namespace hammerstein
 {
-    // One harmonic response read at an output frequency, and whether it was.
-    struct Reading { std::complex<double> h; bool ok = false; };
+    // One harmonic response read at an output frequency, its noise floor
+    // there, and whether it was read.
+    struct Reading { std::complex<double> h; double floor = 0.0; bool ok = false; };
+
+    inline double floorPoint (const std::vector<double>& v, int j)
+    {
+        return j < (int) v.size() && std::isfinite (v[(size_t) j]) ? v[(size_t) j] : 0.0;
+    }
 
     // The lowest input frequency the sweep read harmonic k at (k >= 2);
     // infinity if it read none.
@@ -133,14 +153,17 @@ namespace hammerstein
         const double u = std::log (f / lo) / std::log (hi / lo) * (points - 1);
         const int j = std::min ((int) std::floor (u), points - 2);
         const double a = u - j;
-        const auto& h = k == 1 ? r.linear : r.harmonic[(size_t) (k - 2)];
+        const auto& h  = k == 1 ? r.linear : r.harmonic[(size_t) (k - 2)];
+        const auto& fl = k == 1 ? r.linearFloor : r.harmonicFloor[(size_t) (k - 2)];
         if (k > 1 && ! (r.harmonicOk (k, j) && r.harmonicOk (k, j + 1))) return {};
-        return { h[(size_t) j] * (1.0 - a) + h[(size_t) j + 1] * a, true };
+        const double floor = floorPoint (fl, j) * (1.0 - a) + floorPoint (fl, j + 1) * a;
+        return { h[(size_t) j] * (1.0 - a) + h[(size_t) j + 1] * a, std::max (floor, kMinFloor), true };
     }
 
     // The kernels at one output frequency, from the top order down. A
     // kernel is read only if its own harmonic and every higher kernel it
-    // subtracts were.
+    // subtracts were. Its floor is its harmonic's floor and the floors of
+    // the kernels it subtracts, added as powers and scaled like the kernel.
     using Lowest = std::array<double, kMaxOrder + 1>;   // lowestRead, by harmonic
     inline void solvePoint (const SweepResult& r, const Lowest& lowest, double outputHz, int order, double A,
                             HammersteinKernels& out, size_t i)
@@ -150,14 +173,22 @@ namespace hammerstein
             const auto hm = harmonicAt (r, m, outputHz, lowest[(size_t) m]);
             bool ok = hm.ok;
             std::complex<double> rest = hm.h;
+            double power = hm.floor * hm.floor;
             for (int j = m + 2; j <= order; j += 2)
             {
+                const auto w = sinPowerWeight (j, m) * std::pow (A, j - 1);
+                const double fj = std::abs (w) * out.kernelFloor[(size_t) (j - 1)][i];
                 ok = ok && out.kernelOk[(size_t) (j - 1)][i] != 0;
-                rest -= sinPowerWeight (j, m) * std::pow (A, j - 1) * out.kernel[(size_t) (j - 1)][i];
+                rest -= w * out.kernel[(size_t) (j - 1)][i];
+                power += fj * fj;
             }
-            out.kernel[(size_t) (m - 1)][i] = ok ? rest / (sinPowerWeight (m, m) * std::pow (A, m - 1))
-                                                 : std::complex<double>();
-            out.kernelOk[(size_t) (m - 1)][i] = ok ? 1 : 0;
+            const auto scale = sinPowerWeight (m, m) * std::pow (A, m - 1);
+            const auto g = ok ? rest / scale : std::complex<double>();
+            const double floor = std::sqrt (power) / std::abs (scale);
+            out.kernel     [(size_t) (m - 1)][i] = g;
+            out.kernelOk   [(size_t) (m - 1)][i] = ok ? 1 : 0;
+            out.kernelFloor[(size_t) (m - 1)][i] = floor;
+            out.kernelClear[(size_t) (m - 1)][i] = ok && std::abs (g) >= analysis::kClearOfFloor * floor ? 1 : 0;   // NaN: no
         }
     }
 
@@ -167,6 +198,8 @@ namespace hammerstein
         {
             out.kernel  [(size_t) (m - 1)].assign (m <= out.order ? points : 0, {});
             out.kernelOk[(size_t) (m - 1)].assign (m <= out.order ? points : 0, 0);
+            out.kernelFloor[(size_t) (m - 1)].assign (m <= out.order ? points : 0, 0.0);
+            out.kernelClear[(size_t) (m - 1)].assign (m <= out.order ? points : 0, 0);
         }
     }
 }

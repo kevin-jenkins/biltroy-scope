@@ -53,6 +53,7 @@ PostTabs::PostTabs (PostProcessor& p)
     m_linearView.onLevelsChanged    = [this] { writeCmdBlock(); edited(); if (onTestPanelChanged) onTestPanelChanged(); };
     m_envelopeView.onMeasureChanged = [this] { writeCmdBlock(); stimulusChanged(); };
     m_thdView.onMeasureChanged      = [this] { writeCmdBlock(); stimulusChanged(); };
+    m_kernelView.onMeasureChanged   = [this] { writeCmdBlock(); stimulusChanged(); };
     // Where aliasing starts: Scan changes what Measure plays, so a tone
     // already playing stops; each step read plays the next, the last stops it.
     m_harmView.onScanModeChanged = [this] { if (m_toneActive) setToneActive (false); edited(); };
@@ -161,6 +162,15 @@ static const char* const kDistModeKeys[] = { "thd", "kernels" };
 static_assert (std::size (kDistModeKeys) == (size_t) DistortionModeSegments::kNumModes, "a key per mode");
 static const juce::Identifier kDistModeKey ("distortionView"), kKernelOrderKey ("kernelOrder");
 
+// The kernels' order saved in `ui`: one the view offers, else the default
+// (an older project, or a value no build wrote).
+static int loadedKernelOrder (const juce::ValueTree& ui)
+{
+    const int order = ui.hasProperty (kKernelOrderKey) ? (int) ui[kKernelOrderKey] : 0;
+    return order >= HammersteinView::kLowestOrder && order <= scope::hammerstein::kMaxOrder
+         ? order : scope::hammerstein::kDefaultOrder;
+}
+
 // The window's size, kept with the tabs' state.
 static const juce::Identifier kWidthKey ("width"), kHeightKey ("height");
 
@@ -229,9 +239,8 @@ std::optional<PostTabs::WindowSize> PostTabs::applyHostState()
     for (int i = 0; i < (int) std::size (kDistModeKeys); ++i)
         if (ui[kDistModeKey].toString() == kDistModeKeys[i]) mode = (scope::DistortionMode) i;
     setDistortionMode (mode);
-    m_proc.setHammersteinOrder (ui.hasProperty (kKernelOrderKey) ? (int) ui[kKernelOrderKey]
-                                                                 : scope::hammerstein::kDefaultOrder);
-    m_kernelView.syncOrder();
+    m_proc.setHammersteinOrder (loadedKernelOrder (ui));
+    m_kernelView.syncButtons();
 
     m_specView    .loadState (ui.getChildWithName ("Spectrum"));
     m_dynView     .loadState (ui.getChildWithName ("Dynamics"));

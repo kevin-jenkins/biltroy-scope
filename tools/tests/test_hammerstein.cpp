@@ -11,6 +11,7 @@
 #include <cmath>
 #include <complex>
 #include <functional>
+#include <random>
 #include <vector>
 
 namespace sw = scope::sweep;
@@ -201,7 +202,7 @@ TEST_CASE ("Hammerstein: the order is chosen from 1 to 7, and a lower one reads 
         checkRecovered (k, branches, 600.0, 18000.0);
         for (int m = 4; m <= hs::kMaxOrder; ++m)
             for (int i = 0; i < k.size(); ++i)
-                if (k.ok (m, i))
+                if (k.solved (m, i))
                 {
                     CAPTURE (m);
                     CAPTURE (k.freqHz[(size_t) i]);
@@ -254,7 +255,7 @@ TEST_CASE ("Hammerstein: a static curve has flat kernels at its coefficients")
     checkRecovered (k, branches, 300.0, 18000.0);
     for (int m : { 2, 4, 6 })
         for (int i = 0; i < k.size(); ++i)
-            if (k.ok (m, i)) CHECK (k.db (m, i) < (k.freqHz[(size_t) i] >= kLowHz ? kAbsentDb - 20.0 : kAbsentLowDb - 20.0));
+            if (k.solved (m, i)) CHECK (k.db (m, i) < (k.freqHz[(size_t) i] >= kLowHz ? kAbsentDb - 20.0 : kAbsentLowDb - 20.0));
 }
 
 TEST_CASE ("Hammerstein: the sweep's level is divided out")
@@ -286,13 +287,16 @@ TEST_CASE ("Hammerstein: silence and no sweep give no kernels, never NaN")
         scope::SweepEngine::analyseCycle (p, pre, post, r);
         CHECK_FALSE (scope::hammersteinFrom (r, 7).valid);
     }
-    SUBCASE ("Post silent: every kernel at the floor")
+    SUBCASE ("Post silent: solved at the floor, and no kernel clear of the noise")
     {
         const auto k = scope::hammersteinFrom (analyse (p, 1.0, {}), 7);
         REQUIRE (k.valid);
         for (int m = 1; m <= 7; ++m)
             for (int i = 0; i < k.size(); ++i)
-                if (k.ok (m, i)) CHECK (k.db (m, i) == hs::kFloorDb);
+            {
+                CHECK_FALSE (k.ok (m, i));
+                if (k.solved (m, i)) CHECK (k.db (m, i) == hs::kFloorDb);
+            }
     }
 }
 
@@ -326,3 +330,47 @@ TEST_CASE ("Hammerstein: a hard clipper gives finite kernels, the odd ones leadi
     CHECK (even < odd - 20.0);
 }
 
+TEST_CASE ("Hammerstein: a linear plugin's noise is never read as a kernel")
+{
+    // Dividing H_m by A^(m-1) lifts a quiet sweep's noise most in the top
+    // orders: at -30 dBFS, noise 115 dB down would read G7 far over 0 dB.
+    // Each kernel's own floor, carried through the solve, keeps every one
+    // past G1 from counting, while G1 reads the plugin's unity gain.
+    struct Case { const char* name; double peakDb, noiseDb; };
+    const Case cases[] = { { "-12 dBFS, noise at -115 dBFS", -12.0, -115.0 },
+                           { "-30 dBFS, noise at -115 dBFS", -30.0, -115.0 },
+                           { "-40 dBFS, bit-exact",           -40.0, -400.0 } };
+    const auto p = sw::planFor (scopetest::kSR, sw::kLengths[0].seconds);
+    for (const auto& c : cases)
+    {
+        CAPTURE (c.name);
+        const double A = std::pow (10.0, c.peakDb / 20.0), noise = std::pow (10.0, c.noiseDb / 20.0);
+        std::mt19937 rng (71);
+        std::normal_distribution<double> gauss (0.0, noise);
+        std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
+        for (int i = 0; i < p.cycleSamples; ++i)
+        {
+            pre[(size_t) i]  = (float) (A * sw::sample (p, i));
+            post[(size_t) i] = (float) (pre[(size_t) i] + (c.noiseDb > -300.0 ? gauss (rng) : 0.0));
+        }
+        scope::SweepResult r;
+        scope::SweepEngine::analyseCycle (p, pre, post, r);
+        const auto k = scope::hammersteinFrom (r, 7);
+        REQUIRE (k.valid);
+        int linear = 0, band = 0;
+        for (int i = 0; i < k.size(); ++i)
+        {
+            for (int m = 2; m <= hs::kMaxOrder; ++m)
+            {
+                CAPTURE (m);
+                CAPTURE (k.freqHz[(size_t) i]);
+                CHECK_FALSE (k.ok (m, i));
+            }
+            if (k.freqHz[(size_t) i] < 100.0 || k.freqHz[(size_t) i] > 10000.0 || ! k.solved (1, i)) continue;
+            ++band;
+            if (k.ok (1, i) && std::abs (k.db (1, i)) < 0.1) ++linear;
+        }
+        CHECK (band > 100);
+        CHECK (linear == band);
+    }
+}

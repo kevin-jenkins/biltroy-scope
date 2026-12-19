@@ -84,7 +84,7 @@ public:
         {
             m_status.store ((int) d.status);
             if (d.valid) m_result = std::move (d);
-            if (ok) publishKernels (std::move (r));
+            if (d.valid) publishKernels (std::move (r));   // a capture THD can't read keeps the last kernels
         }
         m_gen.fetch_add (1);
         return true;

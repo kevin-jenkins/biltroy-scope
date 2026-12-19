@@ -10,6 +10,7 @@
 #include "post_ui.h"
 #include "Views/HammersteinView.h"
 #include "Plugin/ScopeUserSettings.h"
+#include "Post/Names.h"
 #include "waits.h"
 
 #include <cmath>
@@ -54,8 +55,19 @@ struct KernelRig
     {
         if (! thd().isMeasureActive()) thd().clickMeasureForTest();
         thd().clickLengthForTest (0);
+        return sweepThrough (0.1);
+    }
+    // One whole cycle of the 1 s sweep through y = x + a2 x² (0: a wire;
+    // `unrouted`: Post hears only hiss, not the sweep), then the kernels.
+    bool sweepThrough (double a2, bool unrouted = false)
+    {
         auto feed = scopetest::feedFor (0);
-        feed.device = [&feed] (int at, double) { return scopetest::bandLimitedShaper (feed.plan, at, feed.amp, 0.1, 0.0); };
+        juce::Random hiss (71);
+        feed.device = [&feed, &hiss, a2, unrouted] (int at, double)
+        {
+            return unrouted ? 1.0e-3 * (hiss.nextDouble() - 0.5)
+                            : scopetest::bandLimitedShaper (feed.plan, at, feed.amp, a2, 0.0);
+        };
         feed.run (*p, feed.plan.cycleSamples + scopetest::kBlk);
         scopetest::waitUntil ([&] { return kernel().resultForTest().valid; },
                               [&] { scopetest::pumpMessages (50); kernel().update(); });
@@ -126,7 +138,9 @@ TEST_CASE ("Kernels UI: the explainer and the title fit at the smallest window")
         const auto title = k.titleAreaForTest();
         CHECK (seg.getX() < 20);
         CHECK (title.getX() >= (float) (seg.getRight() + DistortionModeSegments::kGapAfter));
-        CHECK (title.getRight() < (float) k.orderButtonForTest (HammersteinView::kLowestOrder).getX());
+        CHECK (title.getRight() < (float) k.lengthButtonForTest (0).getX());
+        CHECK (k.lengthButtonForTest (scope::sweep::kNumLengths - 1).getRight()
+               < k.orderButtonForTest (HammersteinView::kLowestOrder).getX());
         CHECK (title.getWidth() > 100.0f);
         // And on the THD view, between its segments and the sweep lengths.
         const auto thdTitle = r.thd().titleAreaForTest();
@@ -166,11 +180,13 @@ TEST_CASE ("Kernels UI: a real sweep draws the kernels, and a new order solves i
     }
     CHECK (read > 50);
     CHECK (r.e->summaryForTest().text.contains ("strongest past the linear is G2"));
-    // The cursor reads every kernel at its frequency.
+    // The cursor reads the kernels clear of the noise at its frequency:
+    // this shaper has G1 and G2 only.
     r.kernel().setCursorForTest ((int) r.kernel().plotRectForTest().getCentreX());
     const auto rows = r.kernel().readoutForTest (k.size() / 2);
-    CHECK (rows.size() == 1 + k.order);
+    REQUIRE (rows.size() == 3);
     CHECK (rows[1].startsWith ("G1 "));
+    CHECK (rows[2].startsWith ("G2 "));
 
     clickSegment (r.kernel().orderButtonForTest (3));
     CHECK (r.p->getHammersteinOrder() == 3);
@@ -178,10 +194,77 @@ TEST_CASE ("Kernels UI: a real sweep draws the kernels, and a new order solves i
     CHECK (r.kernel().legendForTest().size() == 3u);
     CHECK (r.e->summaryForTest().text.contains ("order 3"));
 
-    // Export CSV has a column per kernel.
+    // Export CSV has a level and a phase column per kernel, the sweep's
+    // level the kernels are scaled by, and no value where a kernel isn't
+    // clear of the noise.
     const auto table = r.kernel().exportTable();
-    CHECK (table.columns.size() == 3u);
+    REQUIRE (table.columns.size() == 6u);
     CHECK (table.columns[0].name == "G1 (dB)");
+    CHECK (table.columns[1].name == "G1 phase (deg)");
+    CHECK (table.columns[4].name == "G3 (dB)");
+    bool level = false;
+    for (const auto& kv : table.settings) level = level || kv.first == "Sweep peak (dBFS)";
+    CHECK (level);
+    const auto& k3 = r.kernel().resultForTest();
+    for (int i = 0; i < k3.size(); ++i)
+    {
+        CHECK (std::isnan (table.columns[4].values[(size_t) i]) == ! k3.ok (3, i));
+        CHECK (std::isnan (table.columns[1].values[(size_t) i]) == ! k3.ok (1, i));
+    }
+}
+
+TEST_CASE ("Kernels UI: the sweep's length is chosen in the kernel view too")
+{
+    KernelRig r;
+    clickMode (r.thd().modeSegments(), Mode::Kernels);
+    settle (*r.e);
+    CHECK (r.kernel().lengthButtonForTest (r.p->getSweepLength()).getToggleState());
+    clickSegment (r.kernel().lengthButtonForTest (2));
+    CHECK (r.p->getSweepLength() == 2);
+    settle (*r.e);
+    CHECK (r.kernel().lengthButtonForTest (2).getToggleState());
+    clickMode (r.kernel().modeSegments(), Mode::Thd);
+    settle (*r.e);
+    CHECK (r.thd().lengthButtonForTest (2).getToggleState());   // one length, the tab's
+}
+
+TEST_CASE ("Kernels UI: the dock's Measure runs the sweep while the kernels show")
+{
+    KernelRig r;
+    clickMode (r.thd().modeSegments(), Mode::Kernels);
+    REQUIRE (r.kernel().isVisible());
+    clickSegment (r.kernel().lengthButtonForTest (0));
+    r.e->measureButtonForTest().onClick();
+    CHECK (r.p->isSweepMeasuring());
+    REQUIRE (r.sweepThrough (0.1));
+    CHECK (r.kernel().legendForTest().size() == (size_t) scope::hammerstein::kDefaultOrder);
+}
+
+TEST_CASE ("Kernels UI: a wire reads G1 only, and a sweep Post didn't hear keeps the kernels and says why")
+{
+    KernelRig r;
+    clickMode (r.thd().modeSegments(), Mode::Kernels);
+    if (! r.thd().isMeasureActive()) r.thd().clickMeasureForTest();
+    r.thd().clickLengthForTest (0);
+    REQUIRE (r.sweepThrough (0.0));
+    const auto& k = r.kernel().resultForTest();
+    int g1 = 0;
+    for (int i = 0; i < k.size(); ++i)
+    {
+        g1 += k.ok (1, i) ? 1 : 0;
+        for (int m = 2; m <= k.order; ++m) CHECK_FALSE (k.ok (m, i));
+    }
+    CHECK (g1 > k.size() / 2);
+    CHECK (r.e->summaryForTest().text.contains ("no kernel past the linear one stands clear of the noise"));
+    const auto capture = k.capture;
+
+    r.sweepThrough (0.0, true);
+    scopetest::waitUntil ([&] { return r.p->sweepStatus() == scope::SweepStatus::NotHearingPre; },
+                          [&] { scopetest::pumpMessages (50); r.kernel().update(); });
+    settle (*r.e);
+    CHECK (r.kernel().statusForTest().contains (Names::kNotHearingPre));
+    CHECK (r.kernel().resultForTest().valid);
+    CHECK (r.kernel().resultForTest().capture == capture);
 }
 
 TEST_CASE ("Kernels UI: the mode and the order survive save and reopen")
@@ -219,6 +302,24 @@ TEST_CASE ("Kernels UI: the mode and the order survive save and reopen")
     CHECK (e3->content().distortionMode() == Mode::Thd);
     CHECK (e3->content().thdView().isVisible());
     CHECK (c->getHammersteinOrder() == scope::hammerstein::kDefaultOrder);
+}
+
+TEST_CASE ("Kernels UI: a saved order the view doesn't offer loads as the default")
+{
+    for (const juce::var bad : { juce::var (0), juce::var (1), juce::var (9), juce::var (-3), juce::var ("abc") })
+    {
+        CAPTURE (bad.toString());
+        juce::ValueTree ui ("UI");
+        ui.setProperty ("tab", "distortion", nullptr);
+        ui.setProperty ("distortionView", "kernels", nullptr);
+        ui.setProperty ("kernelOrder", bad, nullptr);
+        auto p = prepared();
+        p->setHammersteinOrder (4);
+        p->setUiStateFromEditor (ui, p->stateGeneration());
+        auto e = openPostUi (*p);
+        CHECK (p->getHammersteinOrder() == scope::hammerstein::kDefaultOrder);
+        CHECK (e->content().kernelView().orderButtonForTest (scope::hammerstein::kDefaultOrder).getToggleState());
+    }
 }
 
 TEST_CASE ("Kernels UI: no two kernels look alike, in either palette, and G1 is Post's")
