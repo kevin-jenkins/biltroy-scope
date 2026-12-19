@@ -1,8 +1,8 @@
 // The EQ curve tab on the shared plot component: level change and phase shift
 // by frequency, a stored curve drawn dashed, the plugin's delay and the readout
 // in words, the FFT size and curves as segmented groups in the window's
-// controls look, every colour from the PlotStyle it is given, and in Scope the
-// tab's question and theme.
+// controls look, every colour from the PlotStyle it is given, in Scope the
+// tab's question and theme, and the headline when no curve can be mapped.
 
 #include "doctest.h"
 #include "Views/Plot.h"
@@ -15,12 +15,17 @@
 #include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
+#include "post_ui.h"
+#include "Post/Names.h"
+#include "Theme/ScopeTheme.h"
 using scopetest::countExact;
 using scopetest::countNear;
 
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -459,4 +464,134 @@ TEST_CASE ("EQ curve: a stored curve keeps its coherence; a project's one frozen
     EqRig fresh;
     fresh.v->loadState (frozenTree (*c, true));
     CHECK_FALSE (fresh.v->hasFrozen());
+}
+
+namespace
+{
+// Scope's window over a Post processor on the EQ curve tab, its curve fed
+// straight into the engine: Post either Pre at half level (a plugin the
+// curve can map) or noise of its own (one whose output doesn't follow its
+// input at any frequency).
+struct FedEq
+{
+    std::unique_ptr<PostProcessor> p = std::make_unique<PostProcessor>();
+    std::unique_ptr<PostUi> e;
+    juce::Random rng { 11 };
+
+    explicit FedEq (int curves = LinearView::CurvesOne)
+    {
+        p->setRateAndBufferSizeDetails (scopetest::kSR, 512);
+        p->prepareToPlay (scopetest::kSR, 512);
+        e = openPostUi (*p);
+        e->selectTabForTest (PostUi::TabLinear);
+        e->setLinearCurvesForTest (curves);
+    }
+    float noise() { return 0.25f * (rng.nextFloat() * 2.0f - 1.0f); }
+    LinearView& eq() { return e->content().linearView(); }
+
+    // Feeds blocks until the curve has averaged `frames` frames.
+    void feedTo (int frames, bool follows)
+    {
+        std::vector<float> pre (512), post (512), preR (512), postR (512);
+        for (int guard = 0; framesNow() < frames && guard < 100000; ++guard)
+        {
+            for (size_t i = 0; i < pre.size(); ++i)
+            {
+                pre[i]  = noise(); preR[i]  = noise();
+                post[i] = follows ? 0.5f * pre[i]  : noise();
+                postR[i] = follows ? 0.5f * preR[i] : noise();
+            }
+            if (e->linearCurvesForTest() == LinearView::CurvesOne)
+                p->injectMeasurementBlock (pre.data(), post.data(), (int) pre.size());
+            else
+                p->injectStereoMeasurementBlock (pre.data(), preR.data(), post.data(), postR.data(), (int) pre.size());
+        }
+        for (int i = 0; i < 3; ++i) { e->updateLinearForTest(); e->tickForTest(); }
+    }
+    int framesNow() const
+    {
+        if (e->linearCurvesForTest() == LinearView::CurvesOne)
+        {
+            PostProcessor::MeasResult r;
+            p->getMeasurement (r);
+            return r.frames;
+        }
+        PostProcessor::StereoMeasResult r;
+        p->getStereoMeasurement (r, false);
+        return r.frames;
+    }
+};
+} // namespace
+
+TEST_CASE ("EQ curve: one curve whose output doesn't follow its input says so once it settles, and why")
+{
+    FedEq r;
+    r.feedTo (LinearView::kSettleFrames / 2, false);
+    CHECK (r.e->summaryForTest().text == "Measuring... keep playback running.");   // still settling
+    CHECK_FALSE (r.e->summaryForTest().warn);
+    CHECK (r.eq().messageForTest().isEmpty());   // the curve, faint, and nothing over it
+
+    r.feedTo (LinearView::kSettleFrames, false);
+    const auto s = r.e->summaryForTest();
+    CHECK (s.warn);
+    CHECK (s.heroValue.isEmpty());   // no number to answer with
+    const auto t = r.e->headlineText();
+    CHECK (t.finding == Names::kCantMapCurve);
+    CHECK (t.subline == Names::kCurveNotFollowed);
+    CHECK (t.sublineWarn);
+    CHECK (r.eq().messageForTest() == Names::kCurveNotFollowedHelp);   // what to do, over the plot
+}
+
+TEST_CASE ("EQ curve: one curve that follows its input still reads as a curve once it settles")
+{
+    FedEq r;
+    r.feedTo (LinearView::kSettleFrames, true);
+    const auto s = r.e->summaryForTest();
+    CHECK (s.text.startsWith ("Cuts up to 6.0 dB"));   // Post is Pre at half level
+    CHECK_FALSE (s.warn);
+    CHECK (s.heroLabel == "Biggest cut");
+    CHECK (r.eq().messageForTest().isEmpty());
+}
+
+TEST_CASE ("EQ curve: two curves whose outputs don't follow their inputs say so as one curve does")
+{
+    FedEq r (LinearView::CurvesLR);
+    REQUIRE_FALSE (r.p->isStereoMeasureBlocked());
+    r.feedTo (LinearView::kSettleFrames / 2, false);
+    CHECK (r.e->summaryForTest().text == "Measuring... keep playback running.");
+    r.feedTo (LinearView::kSettleFrames, false);
+    const auto s = r.e->summaryForTest();
+    CHECK (s.text == juce::String (Names::kCantMapCurves) + "  -  " + Names::kCurveNotFollowed);
+    CHECK (s.warn);
+    CHECK (r.eq().messageForTest() == Names::kCurveNotFollowedHelp);
+}
+
+TEST_CASE ("EQ curve: the can't-map headline, and what to do over the plot, fit at the default and the smallest window")
+{
+    for (int curves : { (int) LinearView::CurvesOne, (int) LinearView::CurvesLR })
+        for (auto [w, h] : { std::pair { 1280, 800 }, std::pair { tk::size::windowMinW, tk::size::windowMinH } })
+        {
+            CAPTURE (curves); CAPTURE (w);
+            FedEq r (curves);
+            r.e->setSize (w, h);
+            r.feedTo (LinearView::kSettleFrames, false);
+            const auto t = r.e->headlineText();
+            const auto& L = r.e->layoutForTest();
+            CAPTURE (t.finding); CAPTURE (t.subline);
+            REQUIRE (t.finding == (curves == LinearView::CurvesOne ? Names::kCantMapCurve : Names::kCantMapCurves));
+            const int fw = scope::theme::textWidth (scope::theme::font (tk::font::headline), t.finding);
+            const int sw = scope::theme::textWidth (scope::theme::font (tk::font::subline), t.subline);
+            CHECK (fw <= L.finding.getWidth());
+            CHECK (sw <= L.subline.getWidth());
+
+            // Over the plot, in the three lines drawWellMessage allows, unsquashed.
+            const auto box  = r.eq().magPlotRectForTest().reduced (20.0f);
+            const auto font = scope::theme::plotStyle().messageFont;
+            juce::GlyphArrangement ga;
+            ga.addJustifiedText (font, r.eq().messageForTest(), box.getX(), box.getY() + font.getAscent(),
+                                 box.getWidth(), juce::Justification::centred);
+            const auto lines = juce::roundToInt (ga.getBoundingBox (0, -1, true).getHeight() / font.getHeight());
+            CHECK (lines <= 3);
+            CHECK (3.0f * font.getHeight() <= box.getHeight());
+        }
 }

@@ -680,6 +680,7 @@ juce::String LinearView::wellMessage() const
              : juce::String (Names::kPressMeasure) + " - Pre plays a sweep at each drive level in turn, and each level's curve is drawn";
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     if (nCurves == 2 && m_proc.isStereoMeasureBlocked()) return kMonoBusText;
+    if (cantMap()) return Names::kCurveNotFollowedHelp;
     if (m_frames > 0) return {};
     return nCurves == 2 ? juce::String (Names::kPressMeasure) + " - Pre plays separate noise on L and R to map both curves"
                         : juce::String (Names::kPressMeasure) + " - Pre plays noise through your plugin to map its EQ curve";
@@ -854,8 +855,29 @@ void LinearView::drawWellMessage (juce::Graphics& g, const scope::plot::Plot& ma
     if (msg.isEmpty()) return;
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
     g.setFont (m_style.messageFont);
-    g.setColour (! m_byLevel && m_proc.isStereoMeasureBlocked() && nCurves == 2 ? m_style.warn : m_style.legendText);
+    const bool blocked = ! m_byLevel && m_proc.isStereoMeasureBlocked() && nCurves == 2;
+    g.setColour (blocked || cantMap() ? m_style.warn : m_style.legendText);
     g.drawFittedText (msg, magP.rect().reduced (20.0f).toNearestInt(), juce::Justification::centred, 3);
+}
+
+// No curve has a frequency trusted, and the measurement has settled: the
+// output doesn't follow the input, however long it averages.
+bool LinearView::cantMap() const
+{
+    if (m_byLevel || m_frames < kSettleFrames) return false;
+    const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
+    for (int i = 0; i < nCurves; ++i)
+        if (judged (m_curve[i])) return false;
+    return true;
+}
+
+// The headline when cantMap(): the finding and why, as a warning.
+ViewTheme::Summary LinearView::unmeasurableSummary (int nCurves)
+{
+    ViewTheme::Summary s { juce::String (nCurves == 1 ? Names::kCantMapCurve : Names::kCantMapCurves)
+                           + "  -  " + Names::kCurveNotFollowed };
+    s.warn = true;
+    return s;
 }
 
 ViewTheme::Summary LinearView::summary() const
@@ -889,10 +911,10 @@ ViewTheme::Summary LinearView::summary() const
         ext[i] = scope::coherence::extremes (m_curve[i].magDb, m_curve[i].coh, judgeBand());
         if (judged (m_curve[i])) ++nTrusted;   // as Store's gate: extremes found a bin
     }
-    // Nothing trusted yet: still settling. One curve trusted and the other
+    // Nothing trusted yet: still settling. Nothing trusted after a while:
+    // the output doesn't follow the input. One curve trusted and the other
     // not after a while: that one has no signal of its own to measure.
-    if (nTrusted == 0 && nCurves == 2 && m_frames >= kSettleFrames)
-        return { "Neither curve can be measured yet: L and R must carry separate signals. Keep Measure on and playback running." };
+    if (cantMap()) return unmeasurableSummary (nCurves);
     if (nTrusted == 0 || (nTrusted < nCurves && m_frames < kSettleFrames))
         return { "Measuring... keep playback running." };
     for (int i = 0; i < nCurves; ++i)
