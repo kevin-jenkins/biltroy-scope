@@ -86,6 +86,7 @@ ThdSweepView::ThdSweepView (PostProcessor& p)
     : m_proc (p), m_slots (p.references(), scope::refs::Tab::Distortion)
 {
     m_proc.startSweepBackground();   // analyses each capture off the message thread
+    addAndMakeVisible (m_modeSeg);
 
     m_measureBtn.setClickingTogglesState (true);
     m_measureBtn.getProperties().set ("armed", true);
@@ -208,11 +209,13 @@ std::vector<ThdSweepView::Stored> ThdSweepView::stored() const
 
 void ThdSweepView::freezeForTest() { m_slots.storeForTest(); repaint(); }
 
-// Right to left along the title row: Measure (where the view shows its own),
-// the stored curves, then the sweep lengths as one segmented group.
+// The mode segments at the title row's left; right to left along it:
+// Measure (where the view shows its own), the stored curves, then the sweep
+// lengths as one segmented group.
 void ThdSweepView::resized()
 {
     auto row = titleRow().toNearestInt();
+    m_modeSeg.setBounds (row.withWidth (m_modeSeg.preferredWidth()));
     if (m_measureBtn.isVisible())
     {
         m_measureBtn.setBounds (row.removeFromRight (kButtonW));
@@ -235,6 +238,15 @@ double ThdSweepView::rateShown() const
 juce::Rectangle<float> ThdSweepView::titleRow() const
 {
     return TitleRow::in (getLocalBounds());
+}
+
+// Between the mode segments and the sweep lengths: at the smallest window
+// the engineering term gives way rather than run under the lengths.
+juce::Rectangle<float> ThdSweepView::titleArea() const
+{
+    auto r = titleRow().withTrimmedLeft ((float) (m_modeSeg.preferredWidth() + DistortionModeSegments::kGapAfter));
+    r.setRight (juce::jmax (r.getX(), (float) m_lengthBtn[0].getX() - (float) kGroupGap));
+    return r;
 }
 
 scope::plot::Plot ThdSweepView::plot() const
@@ -433,7 +445,11 @@ void ThdSweepView::paint (juce::Graphics& g)
     g.fillAll (m_style.background);
     const auto p = plot();
     if (! p.isValid()) return;
-    p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
+    {
+        juce::Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (titleArea().toNearestInt());
+        p.drawTitle (g, titleArea(), kPlotTitle, kPlotTech);
+    }
     p.drawWell (g);
     p.drawYGrid (g, scope::plot::linearTicks (p.yAxis(), 8));
     p.drawXGrid (g, scope::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f));

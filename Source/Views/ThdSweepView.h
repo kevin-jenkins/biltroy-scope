@@ -12,6 +12,7 @@
 #include "PlotZoom.h"
 #include "ReferenceSlots.h"
 #include "Theme/ScopePlotStyle.h"
+#include "DistortionModeSegments.h"
 
 #include <array>
 #include <vector>
@@ -37,6 +38,8 @@ public:
     void update  ();                    // timer: a new result, progress, the processor's state
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     void setPlotStyle (const scope::plot::PlotStyle& s);
+    // THD or Kernels, at the title row's left (PostTabs keeps it in step).
+    DistortionModeSegments& modeSegments() noexcept { return m_modeSeg; }
 
     // Its own sweep: while the EQ curve's family by level has the sweep,
     // this tab's Measure is off, and turning it on takes the sweep back.
@@ -79,6 +82,7 @@ public:
     std::vector<float> frozenThdForTest() const { const auto s = stored(); return s.empty() ? std::vector<float>() : s[0].thd; }
     juce::String statusForTest() const { return statusText(); }
     juce::Rectangle<float> statusRectForTest() const { return statusRect (plot()); }
+    juce::Rectangle<float> titleAreaForTest() const { return titleArea(); }
     juce::String frozenLabelForTest() const { return frozenLabel(); }
     juce::String thdNameForTest (int i) const { return thdName (i); }
     juce::StringArray readoutForTest (int i) const { return readoutRows (i); }
@@ -115,6 +119,7 @@ private:
     // the tone, kSpanDb tall and topped 20 dB above the highest reading.
     scope::plot::Plot plot() const;
     juce::Rectangle<float> titleRow() const;
+    juce::Rectangle<float> titleArea() const;   // between the mode segments and the sweep lengths
     double rateShown() const;
     void drawCurves  (juce::Graphics&, const scope::plot::Plot&) const;
     void drawCursor  (juce::Graphics&, const scope::plot::Plot&) const;
@@ -164,6 +169,7 @@ private:
     scope::plot::Zoom m_zoom;
     scope::plot::LockedX m_lockedX;   // a locked cursor's value across zoom changes
 
+    DistortionModeSegments m_modeSeg;
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves
     std::array<juce::TextButton, scope::sweep::kNumLengths> m_lengthBtn;

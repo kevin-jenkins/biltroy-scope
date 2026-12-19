@@ -23,6 +23,7 @@ PostTabs::PostTabs (PostProcessor& p)
       m_transferView (p),
       m_envelopeView (p),
       m_thdView (p),
+      m_kernelView (p),
       m_nullView (p)
 {
     // The chain may have changed while no window was open.
@@ -32,6 +33,11 @@ PostTabs::PostTabs (PostProcessor& p)
     auto pickShape = [this] (uint32_t s) { const auto was = m_harmShape; setHarmonicsShape (s); if (m_harmShape != was) edited(); };
     m_harmView.shapeSegments().onChange = pickShape;
     m_imdView .shapeSegments().onChange = pickShape;
+    // The Distortion tab's view, and the kernels' order: view state, saved
+    // with the project at the next push but not an edit.
+    auto pickMode = [this] (scope::DistortionMode m) { setDistortionMode (m); };
+    m_thdView   .modeSegments().onChange = pickMode;
+    m_kernelView.modeSegments().onChange = pickMode;
     m_specView.onEdited = [this] { edited(); };
     m_dynView .onEdited = [this] { edited(); };
     m_oscView .onEdited = [this] { edited(); };
@@ -90,17 +96,18 @@ PostTabs::~PostTabs()
     m_proc.setNullActive (false);
 }
 
-std::array<juce::Component*, 11> PostTabs::allViews()
+std::array<juce::Component*, 12> PostTabs::allViews()
 {
     return { &m_specView, &m_dynView, &m_oscView, &m_stereoView, &m_harmView, &m_imdView,
-             &m_linearView, &m_transferView, &m_envelopeView, &m_thdView, &m_nullView };
+             &m_linearView, &m_transferView, &m_envelopeView, &m_thdView, &m_kernelView, &m_nullView };
 }
 
 juce::Component* PostTabs::tabView (int tab)
 {
     juce::Component* const harmonics = m_harmShape == scope::ToneSine ? (juce::Component*) &m_harmView : &m_imdView;
+    juce::Component* const distortion = m_distMode == scope::DistortionMode::Thd ? (juce::Component*) &m_thdView : &m_kernelView;
     juce::Component* const views[TabCount] = { &m_specView, &m_dynView, &m_oscView, &m_stereoView, &m_nullView,
-                                               harmonics, &m_linearView, &m_transferView, &m_envelopeView, &m_thdView };
+                                               harmonics, &m_linearView, &m_transferView, &m_envelopeView, distortion };
     return tab >= 0 && tab < TabCount ? views[tab] : nullptr;
 }
 
@@ -149,6 +156,10 @@ static const char* const kShapeKeys[] = { "sine", "smpte", "ccif" };
 static const char* const kWaveKeys[] = { "sine", "square", "saw", "triangle" };
 static_assert (std::size (kWaveKeys) == (size_t) PostTabs::kNumWaves, "a key per wave");
 static_assert (std::size (kShapeKeys) == (size_t) ToneShapeSegments::kNumShapes, "a key per shape");
+// The Distortion tab's view, by name: index i is scope::DistortionMode i.
+static const char* const kDistModeKeys[] = { "thd", "kernels" };
+static_assert (std::size (kDistModeKeys) == (size_t) DistortionModeSegments::kNumModes, "a key per mode");
+static const juce::Identifier kDistModeKey ("distortionView"), kKernelOrderKey ("kernelOrder");
 
 // The window's size, kept with the tabs' state.
 static const juce::Identifier kWidthKey ("width"), kHeightKey ("height");
@@ -162,6 +173,8 @@ bool PostTabs::pushState (int windowW, int windowH)
     ui.setProperty ("waveHz", m_waveHz,    nullptr);
     ui.setProperty ("waveDb", m_waveDb,    nullptr);
     ui.setProperty ("harmShape", kShapeKeys[m_harmShape], nullptr);
+    ui.setProperty (kDistModeKey, kDistModeKeys[(int) m_distMode], nullptr);
+    ui.setProperty (kKernelOrderKey, m_proc.getHammersteinOrder(), nullptr);
     for (int i = 0; i < kNumWaves; ++i)
         if (kWaves[i] == m_wave) ui.setProperty ("wave", kWaveKeys[i], nullptr);
     ui.setProperty (kWidthKey,  windowW, nullptr);
@@ -212,6 +225,13 @@ std::optional<PostTabs::WindowSize> PostTabs::applyHostState()
     for (int i = 0; i < kNumWaves; ++i)
         if (ui["wave"].toString() == kWaveKeys[i]) wave = kWaves[i];
     setWave (wave);
+    auto mode = scope::DistortionMode::Thd;   // a project from before the kernels: THD
+    for (int i = 0; i < (int) std::size (kDistModeKeys); ++i)
+        if (ui[kDistModeKey].toString() == kDistModeKeys[i]) mode = (scope::DistortionMode) i;
+    setDistortionMode (mode);
+    m_proc.setHammersteinOrder (ui.hasProperty (kKernelOrderKey) ? (int) ui[kKernelOrderKey]
+                                                                 : scope::hammerstein::kDefaultOrder);
+    m_kernelView.syncOrder();
 
     m_specView    .loadState (ui.getChildWithName ("Spectrum"));
     m_dynView     .loadState (ui.getChildWithName ("Dynamics"));
@@ -327,6 +347,19 @@ void PostTabs::setHarmonicsShape (uint32_t shape)
     setViewVisibility (m_activeTab);
     m_summary = currentSummary();
     if (onTabChanged) onTabChanged();   // the dock's test panel follows the signal
+    if (onHeadlineChanged) onHeadlineChanged();
+}
+
+// A new view on the Distortion tab: the same sweep, measuring or not.
+void PostTabs::setDistortionMode (scope::DistortionMode mode)
+{
+    if ((int) mode < 0 || mode >= scope::DistortionMode::Count) mode = scope::DistortionMode::Thd;
+    m_thdView   .modeSegments().setMode (mode);
+    m_kernelView.modeSegments().setMode (mode);
+    if (mode == m_distMode) return;
+    m_distMode = mode;
+    setViewVisibility (m_activeTab);
+    m_summary = currentSummary();
     if (onHeadlineChanged) onHeadlineChanged();
 }
 
@@ -699,7 +732,8 @@ void PostTabs::updateViews()
     if (m_activeTab == TabEnvelope) m_envelopeView.repaint();
 
     m_thdView.update();
-    if (m_activeTab == TabThd) m_thdView.repaint();
+    m_kernelView.update();
+    if (m_activeTab == TabThd) activeView().repaint();
 
     m_nullView.update();
     if (m_activeTab == TabNull) m_nullView.repaint();
@@ -773,7 +807,7 @@ ViewTheme::Summary PostTabs::currentSummary() const
         case TabLinear:       return m_linearView  .summary();
         case TabTransfer:     return m_transferView.summary();
         case TabEnvelope:     return m_envelopeView.summary();
-        case TabThd:          return m_thdView     .summary();
+        case TabThd:          return m_distMode == scope::DistortionMode::Thd ? m_thdView.summary() : m_kernelView.summary();
         default:              return {};
     }
 }
