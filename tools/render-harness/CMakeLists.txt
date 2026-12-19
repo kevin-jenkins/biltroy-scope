@@ -88,6 +88,7 @@ set(SCOPE_UI_TESTS
     "${TESTS_DIR}/test_null_view_ui.cpp"
     "${TESTS_DIR}/test_channel_silent_ui.cpp"
     "${TESTS_DIR}/test_null_lag_ui.cpp"
+    "${TESTS_DIR}/test_external_hardware_ui.cpp"
     "${TESTS_DIR}/test_waveshaper_lag_ui.cpp"
     "${TESTS_DIR}/test_thdn_ui.cpp"
     "${TESTS_DIR}/test_sweep_ui.cpp"

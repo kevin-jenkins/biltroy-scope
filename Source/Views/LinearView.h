@@ -55,6 +55,8 @@ public:
     enum Curves { CurvesOne = 0, CurvesLR = 1, CurvesMS = 2, CurvesLevels = 3 };
     int  curvesMode() const { return m_byLevel ? (int) CurvesLevels : m_curves; }
     bool byLevel() const    { return m_byLevel; }
+    // The plugin's delay the curve has lined up, in ms; 0 before a measurement.
+    double measuredDelayMs() const { return m_byLevel || m_frames == 0 ? 0.0 : (double) m_latMs; }
 
     // The drive levels, as the dock's knobs and the view's count set
     // them: `count` levels, the loudest at `topDb`, `stepDb` apart (closed

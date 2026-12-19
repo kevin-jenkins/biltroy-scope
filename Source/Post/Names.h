@@ -40,6 +40,8 @@ namespace Names
     inline constexpr const char* kCantMapCurves = "Can't map either EQ curve";
     inline constexpr const char* kCurveNotFollowed = "output doesn't follow input (distortion or a wrong delay)  -  lower LEVEL or drive";
     inline constexpr const char* kEqOutputSilent   = "Your plugin's output is silent  -  there is no curve to map: is it muted, or gating the noise?";
+    // After a large plugin delay (scope::kLargeDelayMs): it is expected.
+    inline constexpr const char* kLargeDelayHint = "normal for external hardware or a lookahead plugin";
     inline constexpr const char* kCurveNotFollowedHelp =
         "The output doesn't follow the input closely enough at any frequency. A distorting plugin does this, "
         "or Pre and Post aren't lined up (check the plugin delay above). "

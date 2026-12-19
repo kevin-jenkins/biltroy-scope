@@ -5,6 +5,7 @@
 */
 
 #include "PostTabs.h"
+#include "DelayNote.h"
 
 #include <iterator>
 
@@ -723,14 +724,20 @@ const char* PostTabs::tabQuestion (int tab)
 
 // Shown on the tabs that compare Pre and Post sample by sample, so you can
 // see the plugin chain's delay and trust (or doubt) the alignment. The EQ
-// curve reports its own measured delay in its readout instead.
+// curve reports its own measured delay over the plot; the status line adds
+// only the hint a large one gets (DelayNote.h).
 juce::String PostTabs::computeDelayNote() const
 {
     const bool usesAlignment = m_activeTab == TabDynamics || m_activeTab == TabOscilloscope
                             || m_activeTab == TabTransfer || m_activeTab == TabEnvelope;
     const double sr = m_proc.getSampleRate();
-    if (! usesAlignment || ! m_proc.isPreActive() || sr <= 0.0) return {};
+    if (! m_proc.isPreActive() || sr <= 0.0) return {};
+    if (m_activeTab == TabLinear) return scope::delay_note::eqCurve (m_linearView.measuredDelayMs());
+    return usesAlignment ? alignmentDelayNote (sr) : juce::String();
+}
 
+juce::String PostTabs::alignmentDelayNote (double sr) const
+{
     if (waveLagShown())
     {
         const int lag = m_waveLag.lag();
@@ -740,11 +747,8 @@ juce::String PostTabs::computeDelayNote() const
     if (m_lagTracker.aligning())
     {
         const int lag = m_lagTracker.lagSamples();
-        if (lag == 0) return {};
-        const juce::String lined = "lined up for " + juce::String (lag) + " samples ("
-                                 + juce::String (1000.0 * lag / sr, 1) + " ms) of plugin delay";
-        // A lag kept from before the window opened, not yet measured again.
-        return m_lagTracker.locked() ? lined : lined + ", as last measured";
+        // locked: measured since the window opened, not kept from before.
+        return lag == 0 ? juce::String() : scope::delay_note::linedUp (lag, sr, m_lagTracker.locked());
     }
     return m_lagTracker.settled() ? "plugin delay not measurable on this sound, assuming none"
                                   : "measuring plugin delay...";
