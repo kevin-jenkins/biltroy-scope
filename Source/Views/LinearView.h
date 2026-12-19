@@ -122,6 +122,8 @@ public:
     void setLatencyForTest (int samples) { m_latSamples = samples; m_latMs = (float) (1000.0 * samples / m_sampleRate); }
 
     static constexpr const char* kPostName    = "Your plugin";
+    // Frames before a curve with no trusted bins is reported as unmeasurable.
+    static constexpr int kSettleFrames = 16;
     // The row's controls: Scope's size.controlHeight and size.segmentHeight.
     static constexpr int kControlH = TitleRow::kHeight, kSegmentH = TitleRow::kSegmentH;
 
@@ -179,8 +181,6 @@ public:
     scope::plot::Axis magAxisForTest() const;
 
 private:
-    // Frames before a curve with no trusted bins is reported as unmeasurable.
-    static constexpr int kSettleFrames = 16;
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
@@ -222,6 +222,8 @@ private:
     juce::StringArray readoutRows (double hz, double fLo, double fHi) const;
     bool storable() const;
     bool judged (const Curve& c) const;   // the verdict can read it: scope::coherence::judged
+    bool cantMap() const;   // settled, and no curve judged: the output doesn't follow the input
+    static ViewTheme::Summary unmeasurableSummary (int nCurves);
     scope::coherence::JudgeBand judgeBand() const;
     juce::Colour storedColour (int curve) const;   // a stored curve's colour
     std::optional<scope::refs::Curve> captureCurve() const;   // what Store keeps
