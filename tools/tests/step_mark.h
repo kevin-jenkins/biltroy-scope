@@ -10,20 +10,26 @@
 
 namespace scopetest
 {
-// `n` samples of a step of `levelsDb` (two or three), `seconds` each, at
-// `toneHz`, rendered in blocks as Pre plays it.
+// `n` samples of a step of `levelsDb` (two or three), each level
+// `seconds[i]` long, at `toneHz`, rendered in blocks as Pre plays it.
 inline std::vector<float> markedSteps (int n, double sr, std::vector<double> levelsDb,
-                                       double seconds = 0.5, double toneHz = 1000.0)
+                                       std::vector<double> seconds, double toneHz = 1000.0)
 {
-    double lv[3] = { -40.0, -40.0, -40.0 }, secs[3] = { seconds, seconds, 0.0 };
-    for (size_t i = 0; i < std::min<size_t> (3, levelsDb.size()); ++i) lv[i] = levelsDb[i];
-    if (levelsDb.size() > 2) secs[2] = seconds;
+    double lv[3] = { -40.0, -40.0, -40.0 }, secs[3] = { 0.5, 0.5, 0.0 };
+    for (size_t i = 0; i < std::min<size_t> (3, levelsDb.size()); ++i) { lv[i] = levelsDb[i]; secs[i] = seconds[i]; }
     const auto shape = scope::StepShape::of (lv, secs, toneHz, sr);
     scope::LevelStep step;
     std::vector<float> x ((size_t) n);
     double phase = 0.0;
     for (int at = 0; at < n; at += kBlk) step.render (x.data() + at, std::min (kBlk, n - at), sr, phase, shape);
     return x;
+}
+
+// The same, every level `seconds` long.
+inline std::vector<float> markedSteps (int n, double sr, std::vector<double> levelsDb,
+                                       double seconds = 0.5, double toneHz = 1000.0)
+{
+    return markedSteps (n, sr, levelsDb, std::vector<double> (levelsDb.size(), seconds), toneHz);
 }
 
 // The default step: 1 kHz, -10 and -40 dBFS, half a second each.

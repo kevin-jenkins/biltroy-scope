@@ -447,7 +447,9 @@ namespace scope::analysis
     // a plain tone does): a step from elsewhere, or a level too short to
     // hold the mark, has none, and a mark the plugin's gain moves over
     // matches nowhere well enough. Either way the edge itself is timed
-    // instead.
+    // instead. Pre marks only rises found here as edges (kMinRiseDb), so a
+    // second mark within the search is a second edge, which the spacing
+    // check below refuses.
     //
     // An edge is the first sample at twice the peak of the kQuietMs before
     // it, with a period after it kMinStepDb over that peak: found locally,
@@ -467,6 +469,9 @@ namespace scope::analysis
         static constexpr int    kMaxEdges  = 3;      // edges a window is searched for
         static constexpr double kMaxPeriodMs = 2.0;  // the longest period read (tones from 500 Hz)
         static constexpr double kMarkMaxSelfMatch = 0.9;   // Pre's marked stretch against itself, a half to 1.5 periods on
+        // Every rise Pre marks is an edge here, with room for a rise read a
+        // little short: the edges' spacing check then covers the marks.
+        static_assert (stepmark::kMinRiseDb >= kMinStepDb + 3.0, "a marked rise must be an edge");
 
         // Rising edges in x: first samples at twice the peak of the `quiet`
         // samples ending half a period before them (a low tone takes that
@@ -558,7 +563,7 @@ namespace scope::analysis
         inline int markLag (const float* pre, const float* post, int n, int e, double period, double sampleRate,
                             int limit, const std::atomic<bool>* stop)
         {
-            const int a = e - (int) std::lround (stepmark::footprint (period, sampleRate));
+            const int a = e - (int) std::lround (stepmark::footprint (period / sampleRate) * sampleRate);
             const int b = e - (int) std::lround (stepmark::kGuardMs * 1.0e-3 * sampleRate);
             if (a < 0 || b <= a || b + limit > n || ! holdsMark (pre, a, b - a, period)) return -1;
             return bestMatch (pre, post, a, b - a, limit, stop);

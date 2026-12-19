@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <string>
 #include <vector>
 
 using P = PostProcessor;
@@ -595,20 +597,34 @@ TEST_CASE ("Envelope: windows holding a runaway level are left out")
 // Pre's timing mark before each rise (StepMark.h) doesn't show in the curve:
 // a compressor driven by the marked step reads the same gain reduction, bin
 // for bin, as one driven by the same step without it, and the fit times it
-// the same.
+// the same. That holds for a plugin that filters the tone too, which hears
+// the mark's turns at its zero crossings: the curve leaves out the windows
+// over the mark.
+namespace
+{
+std::vector<float> filtered (std::vector<float> x, scopetest::Biquad f, int order)
+{
+    for (int k = 0; k < order / 2; ++k)
+    {
+        auto b = f;
+        for (auto& v : x) v = b.process (v);
+    }
+    return x;
+}
+} // namespace
+
 TEST_CASE ("Envelope: the step's timing mark doesn't show in the curve or its timings")
 {
     const double sr = scopetest::kSR;
     const int n = 20 * (int) sr;                                  // 20 cycles
     struct Reading { P::EnvResult curve; scope::EnvelopeFit fit; };
-    auto measure = [&] (const std::vector<float>& pre, double attackMs)
+    auto measure = [&] (const std::vector<float>& pre, const std::vector<float>& post)
     {
         P proc;
         proc.prepareToPlay (sr, scopetest::kBlk);
         scope::CmdBlock c {};
         c.dynMeasureMode = scope::StimLevelStep;
         proc.postCommand (c);
-        const auto post = scopetest::compressAt (pre, sr, attackMs);
         for (int at = 0; at < n; at += scopetest::kBlk)
             proc.injectEnvelopeBlock (pre.data() + at, post.data() + at, scopetest::kBlk, (uint32_t) (at % (int) sr));
         Reading r;
@@ -619,10 +635,20 @@ TEST_CASE ("Envelope: the step's timing mark doesn't show in the curve or its ti
     const auto marked = scopetest::markedStep (n, sr);
     const auto plain  = scopetest::withoutMark (marked, sr);
     REQUIRE (marked != plain);
-    for (double attackMs : { 0.1, 1.0, 10.0 })
+    struct Plugin { const char* name; std::function<std::vector<float> (const std::vector<float>&)> run; };
+    const Plugin plugins[] = {
+        { "compressor, 0.1 ms attack", [&] (const std::vector<float>& x) { return scopetest::compressAt (x, sr, 0.1); } },
+        { "compressor, 1 ms attack",   [&] (const std::vector<float>& x) { return scopetest::compressAt (x, sr, 1.0); } },
+        { "compressor, 10 ms attack",  [&] (const std::vector<float>& x) { return scopetest::compressAt (x, sr, 10.0); } },
+        { "high-pass at 3 kHz into a compressor", [&] (const std::vector<float>& x)
+          { return scopetest::compressAt (filtered (x, scopetest::Biquad::highPass (sr, 3000.0, 0.707), 2), sr, 1.0); } },
+        { "4th-order low-pass at 1.2 kHz into a compressor", [&] (const std::vector<float>& x)
+          { return scopetest::compressAt (filtered (x, scopetest::Biquad::lowPass (sr, 1200.0, 0.707), 4), sr, 1.0); } },
+    };
+    for (const auto& plugin : plugins)
     {
-        CAPTURE (attackMs);
-        const auto m = measure (marked, attackMs), p = measure (plain, attackMs);
+        CAPTURE (std::string (plugin.name));
+        const auto m = measure (marked, plugin.run (marked)), p = measure (plain, plugin.run (plain));
         float worst = 0.0f;
         for (int b = 0; b < P::kEnvBins; ++b)
         {
@@ -638,5 +664,41 @@ TEST_CASE ("Envelope: the step's timing mark doesn't show in the curve or its ti
             CHECK (m.fit.step[(size_t) s].reading == p.fit.step[(size_t) s].reading);
             CHECK (m.fit.step[(size_t) s].ms == doctest::Approx (p.fit.step[(size_t) s].ms).epsilon (0.001));
         }
+    }
+}
+
+// Over the mark the curve holds the reading before it: a plugin whose
+// gain moved only there (as one filtering the tone hears the mark's turns)
+// reads no gain reduction there, and no bin goes unread.
+TEST_CASE ("Envelope: over the step's mark the curve holds the reading before it")
+{
+    const double sr = scopetest::kSR;
+    const auto marks = scope::StepShape {}.marks();
+    REQUIRE (marks.n == 1);
+    const uint32_t period = (uint32_t) sr;
+    const int win = scope::EnvelopeEngine::windowFor (1000.0, sr);
+    const auto pre = scopetest::markedStep (3 * (int) sr, sr);
+    std::vector<float> post (pre);
+    for (size_t i = 0; i < post.size(); ++i)
+        if (marks.around ((double) (i % period) / sr)) post[i] *= 0.5f;   // -6 dB, only over the mark
+    for (const bool held : { true, false })
+    {
+        CAPTURE (held);
+        scope::EnvelopeEngine e;
+        for (int at = 0; at < 3 * (int) sr; at += scopetest::kBlk)
+            e.push (pre.data() + at, post.data() + at, scopetest::kBlk, (uint32_t) (at % (int) sr), period, sr, true, win,
+                    held ? marks : scope::StepMarks {});
+        scope::EnvelopeEngine::Curve c;
+        e.read (c);
+        float most = 0.0f;
+        int unread = 0;
+        for (int b = 0; b < c.bins; ++b)
+        {
+            unread += c.valid[(size_t) b] ? 0 : 1;
+            if (c.valid[(size_t) b]) most = std::max (most, c.grDb[(size_t) b]);
+        }
+        CHECK (unread == 0);
+        if (held) CHECK (most < 0.001f);
+        else      CHECK (most > 1.0f);                            // the test is not vacuous
     }
 }

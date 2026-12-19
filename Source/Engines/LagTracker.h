@@ -15,7 +15,9 @@
     not, is no music to find a delay from.
 
     The estimate itself (up to about 250 ms at 192 kHz, when only the
-    waveform can place the delay) runs on the tracker's own
+    waveform can place the delay; about twice that for a 500 Hz step
+    through a plugin whose gain moves over the step's mark, when each edge
+    is matched twice) runs on the tracker's own
     worker thread: update() hands it a copy of the window and, on a
     later tick, applies its answer, unless the tracking started over
     (reconfirm(), a new sample rate) since it was handed over.

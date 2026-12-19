@@ -698,8 +698,8 @@ TEST_CASE ("Pre: the default step is today's, sample for sample, with its mark b
     const double sr = scopetest::kSR, phaseInc = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
     const double period = 1.0 * sr, half = period * 0.5, tone = sr / 1000.0;
     // Where the mark may be: from its start to half a period past its end.
-    const double markFrom = period - scope::stepmark::burstStart (tone, sr);
-    const double markTo   = period - scope::stepmark::burstEnd (tone, sr) + 0.5 * tone + 1.0;
+    const double markFrom = period - scope::stepmark::burstStart (1.0e-3) * sr;
+    const double markTo   = period - scope::stepmark::burstEnd (1.0e-3) * sr + 0.5 * tone + 1.0;
     double phase = 0.0, pos = 0.0;
     juce::AudioBuffer<float> buf (1, scopetest::kBlk);
     int wrong = 0, inverted = 0, outside = 0;
@@ -740,11 +740,10 @@ TEST_CASE ("Pre: the step's mark sits before each rise and keeps the tone's leve
     const double sr = scopetest::kSR;
     const double lv[3] = { -40.0, -25.0, -10.0 }, secs[3] = { 0.3, 0.2, 0.5 };
     const auto shape = scope::StepShape::of (lv, secs, 1000.0, sr);
-    const auto marks = scope::LevelStep::marksFor (shape, sr);
+    const auto marks = shape.marks();
     REQUIRE (marks.n == 2);                                       // -40 -> -25 and -25 -> -10; -10 -> -40 falls
-    CHECK (marks.burst[0].end < 0.3 * sr);
-    CHECK (marks.burst[0].end == doctest::Approx (0.3 * sr - scope::stepmark::burstEnd (sr / 1000.0, sr)));
-    CHECK (marks.burst[1].end == doctest::Approx (0.5 * sr - scope::stepmark::burstEnd (sr / 1000.0, sr)));
+    CHECK (marks.burst[0].end == doctest::Approx (0.3 - scope::stepmark::burstEnd (1.0e-3)));
+    CHECK (marks.burst[1].end == doctest::Approx (0.5 - scope::stepmark::burstEnd (1.0e-3)));
 
     scope::LevelStep step;
     std::vector<float> x ((size_t) sr);
@@ -771,17 +770,24 @@ TEST_CASE ("Pre: the step's mark sits before each rise and keeps the tone's leve
     };
     for (int m = 0; m < marks.n; ++m)
         for (double off = -tone; off < tone; off += 7.0)
-            CHECK (rmsAt (marks.burst[(size_t) m].begin + off) == doctest::Approx (rmsAt (marks.burst[(size_t) m].begin - 4.0 * win)).epsilon (0.002));
+        {
+            const double begin = marks.burst[(size_t) m].begin * sr;
+            CHECK (rmsAt (begin + off) == doctest::Approx (rmsAt (begin - 4.0 * win)).epsilon (0.002));
+        }
 }
 
-TEST_CASE ("Pre: a level too short for the mark has none")
+TEST_CASE ("Pre: a level too short for the mark, or a rise too small, has none")
 {
     const double sr = scopetest::kSR;
     const double lv[3] = { -10.0, -40.0, -40.0 }, secs[3] = { 0.5, 0.05, 0.0 };
-    CHECK (scope::LevelStep::marksFor (scope::StepShape::of (lv, secs, 1000.0, sr), sr).n == 1);   // 50 ms holds it at 1 kHz
-    CHECK (scope::LevelStep::marksFor (scope::StepShape::of (lv, secs, 100.0, sr), sr).n == 0);    // not at 100 Hz
+    CHECK (scope::StepShape::of (lv, secs, 1000.0, sr).marks().n == 1);   // 50 ms holds it at 1 kHz
+    CHECK (scope::StepShape::of (lv, secs, 100.0, sr).marks().n == 0);    // not at 100 Hz
     const double flat[3] = { -20.0, -20.0, -20.0 }, two[3] = { 0.5, 0.5, 0.0 };
-    CHECK (scope::LevelStep::marksFor (scope::StepShape::of (flat, two, 1000.0, sr), sr).n == 0); // no rise
+    CHECK (scope::StepShape::of (flat, two, 1000.0, sr).marks().n == 0);  // no rise
+    const double small[3] = { -50.0, -40.0, -10.0 }, three[3] = { 0.5, 0.5, 0.5 };
+    const auto marks = scope::StepShape::of (small, three, 1000.0, sr).marks();
+    REQUIRE (marks.n == 1);                                               // 10 dB is no edge to Post: unmarked
+    CHECK (marks.burst[0].end == doctest::Approx (1.0 - scope::stepmark::burstEnd (1.0e-3)));
 }
 
 TEST_CASE ("Pre: a three-level step plays its levels, lengths and tone")

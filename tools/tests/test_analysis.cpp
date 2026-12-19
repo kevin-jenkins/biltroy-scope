@@ -878,7 +878,7 @@ TEST_CASE ("Analysis: only a stretch holding Pre's mark is timed from it")
             CAPTURE (sr); CAPTURE (hz);
             const double period = sr / hz;
             const int    rise   = (int) sr;                    // the second cycle's
-            const int    a      = rise - (int) std::lround (scope::stepmark::footprint (period, sr));
+            const int    a      = rise - (int) std::lround (scope::stepmark::footprint (1.0 / hz) * sr);
             const int    w      = rise - (int) std::lround (scope::stepmark::kGuardMs * 1.0e-3 * sr) - a;
             const auto marked = markedSteps (2 * (int) sr, sr, { -10.0, -40.0 }, 0.5, hz);
             const auto plain  = levelSteps  (2 * (int) sr, sr, { -10.0, -40.0 }, 0.5, hz);
@@ -889,4 +889,28 @@ TEST_CASE ("Analysis: only a stretch holding Pre's mark is timed from it")
             CHECK (st::markLag (marked.data(), post.data(), (int) post.size(), rise, period, sr, limit, nullptr) == 64);
             CHECK (st::markLag (plain.data(), delayed (plain, 64).data(), (int) plain.size(), rise, period, sr, limit, nullptr) == -1);
         }
+}
+
+// A rise under kMinRiseDb is no edge to Post and carries no mark: a mark
+// there would be a second copy of the pattern within the search, which the
+// edges' spacing check can't see (once, a latency at least the middle level
+// read that much short, and a limiter whose lookahead blurred the true mark
+// read the other mark's delay).
+TEST_CASE ("Analysis: a rise too small to be an edge carries no mark to match instead")
+{
+    const double sr = scopetest::kSR;
+    for (double middle : { 0.05, 0.06, 0.2 })
+        for (int latency : { 0, 64, (int) (middle * sr) + 1, 4800, 11520 })
+        {
+            CAPTURE (middle); CAPTURE (latency);
+            const auto pre = markedSteps ((int) (12.0 * sr), sr, { -50.0, -40.0, -10.0 }, { 0.5, middle, 0.5 });
+            checkStepRun (pre, delayed (pre, latency), sr, latency, 1000.0, false);
+            checkStepRun (pre, delayed (compressAt (pre, sr, 0.1), latency), sr, latency, 1000.0, false);
+        }
+    const auto pre = markedSteps ((int) (12.0 * sr), sr, { -40.0, -10.0, -50.0 }, { 0.05, 0.05, 0.16 });
+    for (int lookahead : { 240, 720, 960, 1000, 1200 })
+    {
+        CAPTURE (lookahead);
+        checkStepRun (pre, limitAt (pre, sr, lookahead), sr, lookahead, 1000.0, false);
+    }
 }

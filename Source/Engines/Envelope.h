@@ -16,6 +16,11 @@
     usable samples has gone by (and again when the stimulus starts again:
     restartCycle).
 
+    Over the step's timing marks (StepShape::marks) the curve holds the last
+    clean window's reading: the mark keeps every sample's size, but a plugin
+    that filters the tone can still hear its turns, and the curve shows the
+    plugin's gain, which holds still there, not that.
+
     Audio thread: push(). No allocation, and the bins are written under a
     try-lock that never waits (a window the reader holds the lock for is
     dropped from the average). read() and reset() take the lock.
@@ -25,6 +30,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "Dsp/InvalidOutput.h"
+#include "StepShape.h"
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -76,9 +82,10 @@ public:
     // `period` samples, windows of `win` samples (windowFor). `usable`: all
     // of them may be averaged (only usable samples count towards the first
     // cycle; an unusable block just drops its windows). A new period or
-    // window empties the bins.
+    // window empties the bins. A window over one of `marks` holds the last
+    // clean window's reading.
     void push (const float* pre, const float* post, int n, uint32_t posAtStart, uint32_t period, double sampleRate,
-               bool usable, int win = kWin)
+               bool usable, int win = kWin, const StepMarks& marks = {})
     {
         if (pre == nullptr || post == nullptr) return;
         if (sampleRate <= 0.0 || period == 0) return;
@@ -97,7 +104,6 @@ public:
         }
         if (! usable) m_winUnusable = true;
 
-        constexpr double kDecay = 0.85;
         m_pos = posAtStart % period;
         for (int i = 0; i < n; ++i)
         {
@@ -106,43 +112,14 @@ public:
             // NaN, Inf or a runaway sample: its window is left out, however
             // little it moves the window's level.
             if (InvalidOutputWatch::invalid (pre[i]) || InvalidOutputWatch::invalid (post[i])) m_winUnusable = true;
+            if (marks.around (m_pos / sampleRate)) m_winOverMark = true;
             if (++m_pos >= period) m_pos = 0;
             if (m_warming && usable && ++m_warmed >= m_period) m_warming = false;   // a cycle of usable samples
 
             if (++m_winCount < m_win) continue;
-
-            const double preRms  = std::sqrt (m_sumSqPre  / m_win);
-            const double postRms = std::sqrt (m_sumSqPost / m_win);
-            const bool   keep = ! m_winUnusable && ! m_warming;
-            m_sumSqPre = m_sumSqPost = 0.0;
-            m_winCount = 0;
-            m_winUnusable = ! usable;
-            if (! keep) continue;
-
-            const double inDb  = 20.0 * std::log10 (juce::jmax (preRms,  1.0e-7));
-            const double outDb = 20.0 * std::log10 (juce::jmax (postRms, 1.0e-7));
-            if (! std::isfinite (inDb) || InvalidOutputWatch::invalidDb (outDb)) continue;   // NaN or runaway
-            if (inDb < -70.0) continue;                 // no stimulus present
-            const double gr = inDb - outDb;             // gain reduction (dB, +)
-
-            const int b = juce::jlimit (0, m_bins - 1, (int) ((uint64_t) m_pos * (uint64_t) m_bins / period));
-
-            const juce::SpinLock::ScopedTryLockType sl (m_lock);
-            if (! sl.isLocked()) continue;
-            if (m_restart.load()) continue;             // a reset() not yet taken up
-            if (m_newPeriod)
-            {
-                m_curve.grDb.fill (0.0f);
-                m_curve.valid.fill (false);
-                m_curve.bins   = m_bins;
-                m_curve.period = m_period;
-                m_curve.win    = m_win;
-                m_newPeriod = false;
-            }
-            auto& g = m_curve.grDb [(size_t) b];
-            auto& v = m_curve.valid[(size_t) b];
-            if (v) g = (float) (g * kDecay + gr * (1.0 - kDecay));
-            else { g = (float) gr; v = true; }
+            double gr = 0.0;
+            if (closeWindow (usable, gr))
+                store (juce::jlimit (0, m_bins - 1, (int) ((uint64_t) m_pos * (uint64_t) m_bins / period)), gr);
         }
     }
 
@@ -178,7 +155,57 @@ private:
     {
         m_sumSqPre = m_sumSqPost = 0.0;
         m_winCount = 0;
-        m_winUnusable = false;
+        m_winUnusable = m_winOverMark = m_heldValid = false;
+    }
+
+    // Audio thread: the window just filled, started over. Its gain reduction
+    // (dB, +), or false to leave it out: unusable, warming up, no stimulus,
+    // or NaN or runaway. A window over a mark holds the last clean window's
+    // reading: the plugin's gain holds still there.
+    bool closeWindow (bool usable, double& gr)
+    {
+        const double preRms  = std::sqrt (m_sumSqPre  / m_win);
+        const double postRms = std::sqrt (m_sumSqPost / m_win);
+        const bool   keep = ! m_winUnusable && ! m_warming, overMark = m_winOverMark;
+        m_sumSqPre = m_sumSqPost = 0.0;
+        m_winCount = 0;
+        m_winUnusable = ! usable;
+        m_winOverMark = false;
+        if (keep && overMark) { gr = m_heldGr; return m_heldValid; }
+        m_heldValid = false;
+        if (! keep) return false;
+
+        const double inDb  = 20.0 * std::log10 (juce::jmax (preRms,  1.0e-7));
+        const double outDb = 20.0 * std::log10 (juce::jmax (postRms, 1.0e-7));
+        if (! std::isfinite (inDb) || InvalidOutputWatch::invalidDb (outDb)) return false;   // NaN or runaway
+        if (inDb < -70.0) return false;             // no stimulus present
+        gr = inDb - outDb;
+        m_heldGr = gr;
+        m_heldValid = true;
+        return true;
+    }
+
+    // Audio thread: `gr` into bin b's average, unless the reader holds the
+    // lock or a reset() is not yet taken up.
+    void store (int b, double gr)
+    {
+        constexpr double kDecay = 0.85;
+        const juce::SpinLock::ScopedTryLockType sl (m_lock);
+        if (! sl.isLocked()) return;
+        if (m_restart.load()) return;
+        if (m_newPeriod)
+        {
+            m_curve.grDb.fill (0.0f);
+            m_curve.valid.fill (false);
+            m_curve.bins   = m_bins;
+            m_curve.period = m_period;
+            m_curve.win    = m_win;
+            m_newPeriod = false;
+        }
+        auto& g = m_curve.grDb [(size_t) b];
+        auto& v = m_curve.valid[(size_t) b];
+        if (v) g = (float) (g * kDecay + gr * (1.0 - kDecay));
+        else { g = (float) gr; v = true; }
     }
 
     // Audio thread.
@@ -186,6 +213,9 @@ private:
     double   m_sumSqPost = 0.0;
     int      m_winCount  = 0;
     bool     m_winUnusable = false, m_newPeriod = false;
+    bool     m_winOverMark = false;           // the window has a sample over a mark
+    double   m_heldGr = 0.0;                  // the last clean window's reading, held over a mark
+    bool     m_heldValid = false;
     bool     m_warming = true;                // until a cycle of usable samples has gone by
     uint32_t m_warmed  = 0;
     int      m_win = kWin;

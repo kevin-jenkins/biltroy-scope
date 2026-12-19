@@ -15,6 +15,7 @@
 #include "Transport/SharedMemoryBlock.h"
 #include "Engines/StepShape.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 
@@ -58,6 +59,7 @@ namespace scope
             if (asked == now) return false;
             m_stepAsked = c;
             m_stepToneHz = asked.toneHz;
+            storeMarks (asked.marks());
             ++m_stimulusId;
             return true;
         }
@@ -69,15 +71,42 @@ namespace scope
         // Any thread.
         uint32_t stimulusId() const    { return m_stimulusId.load(); }
         double   stepToneHz() const    { return m_stepToneHz.load(); }
+        // The asked step's timing marks. Read across a change, they may mix
+        // the two steps' for a block: a window more or fewer is left out of a
+        // curve the change empties anyway.
+        StepMarks stepMarks() const
+        {
+            StepMarks m;
+            m.periodS = 1.0 / m_stepToneHz.load();
+            for (size_t i = 0; i < m_markBegin.size(); ++i)
+            {
+                const double b = m_markBegin[i].load(), e = m_markEnd[i].load();
+                if (e > b) m.burst[(size_t) m.n++] = { b, e };
+            }
+            return m;
+        }
         bool     rampBack() const      { return m_rampBack.load(); }
         double   noiseLevelDb() const  { return m_noiseLevelDb.load(); }
         uint32_t noiseLevelGen() const { return m_noiseLevelGen.load(); }
 
+        StimulusRequests() { storeMarks (StepShape {}.marks()); }
+
     private:
+        void storeMarks (const StepMarks& m)
+        {
+            for (size_t i = 0; i < m_markBegin.size(); ++i)
+            {
+                const bool used = (int) i < m.n;
+                m_markBegin[i] = used ? m.burst[i].begin : 0.0;
+                m_markEnd[i]   = used ? m.burst[i].end   : 0.0;
+            }
+        }
+
         CmdBlock          m_rampAsked;   // message thread
         CmdBlock          m_stepAsked;   // message thread
         std::atomic<uint32_t> m_stimulusId { 0 };   // bumped on new ramp or step settings
         std::atomic<double>   m_stepToneHz { StepShape {}.toneHz };   // the step's tone, for the audio thread
+        std::array<std::atomic<double>, 3> m_markBegin {}, m_markEnd {};   // its marks (seconds into the cycle), the same
         std::atomic<bool>     m_rampBack { false };   // the ramp comes back down (else it holds at the bottom)
         std::atomic<double>   m_noiseLevelDb { kNoiseLevelDefaultDb };   // asked for
         std::atomic<uint32_t> m_noiseLevelGen { 0 };   // bumped on a new level
