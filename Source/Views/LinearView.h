@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <functional>
 #include "ExportTable.h"
 #include "ViewTheme.h"
 #include "Post/PostProcessor.h"
@@ -122,6 +123,10 @@ public:
     void setLatencyForTest (int samples) { m_latSamples = samples; m_latMs = (float) (1000.0 * samples / m_sampleRate); }
 
     static constexpr const char* kPostName    = "Your plugin";
+    // Settled frames with no curve judged before it is reported as unmeasurable.
+    static constexpr int kSettleFrames = 16;
+    // Judged frames in a row before a curve that couldn't be mapped reads again.
+    static constexpr int kLeaveFrames = 8;
     // The row's controls: Scope's size.controlHeight and size.segmentHeight.
     static constexpr int kControlH = TitleRow::kHeight, kSegmentH = TitleRow::kSegmentH;
 
@@ -179,8 +184,6 @@ public:
     scope::plot::Axis magAxisForTest() const;
 
 private:
-    // Frames before a curve with no trusted bins is reported as unmeasurable.
-    static constexpr int kSettleFrames = 16;
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
@@ -222,6 +225,16 @@ private:
     juce::StringArray readoutRows (double hz, double fLo, double fHi) const;
     bool storable() const;
     bool judged (const Curve& c) const;   // the verdict can read it: scope::coherence::judged
+    bool anyJudged() const;
+    void noteJudged();
+    bool cantMap() const;   // no curve judged for kSettleFrames frames: the output doesn't follow the input
+    bool anyBandBin (const std::function<bool (int, size_t)>& f) const;
+    bool anyDrawn() const;
+    bool outputSilent() const;
+    // Level a curve reads when the output is digital silence (the engines' floor,
+    // -180 dB), clear of a stereo solve that failed (-120 dB).
+    static constexpr float kSilentDb = -150.0f;
+    static ViewTheme::Summary unmeasurableSummary (int nCurves, bool silent);
     scope::coherence::JudgeBand judgeBand() const;
     juce::Colour storedColour (int curve) const;   // a stored curve's colour
     std::optional<scope::refs::Curve> captureCurve() const;   // what Store keeps
@@ -277,6 +290,24 @@ private:
     PostProcessor::MeasResult       m_meas;     // one-curve mode
     PostProcessor::StereoMeasResult m_stMeas;   // two-curve mode
     int    m_frames = 0;                       // frames behind what is shown
+    // Whether the measurement can't be mapped, held both ways so a coherence
+    // near the bar doesn't flicker: on once no curve has been judged for
+    // kSettleFrames settled frames, off once one has been for kLeaveFrames in a
+    // row. A new measurement (fewer frames than last seen) starts it over.
+    struct CantMapHold
+    {
+        int  seen = 0, judgedAt = 0, unjudgedAt = 0;
+        bool on = false;
+        void note (int frames, bool judged)
+        {
+            if (frames < seen) *this = {};
+            seen = frames;
+            (judged ? judgedAt : unjudgedAt) = frames;
+            on = on ? frames - unjudgedAt < kLeaveFrames
+                    : frames - judgedAt >= kSettleFrames;
+        }
+    };
+    CantMapHold m_cantMap;
     double m_sampleRate = 0.0;
     int    m_n = PostProcessor::kEqFftDefault;   // FFT size of what is shown
     Curve  m_curve[2];                         // [1] used in two-curve mode only

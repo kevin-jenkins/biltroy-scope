@@ -33,4 +33,15 @@ namespace Names
     inline constexpr const char* kCurveNoInput = "Nothing came into your plugin to pair its output with";
     inline constexpr const char* kCurveSilent  = "Your plugin's output is silent: there is no curve to draw";
     inline constexpr const char* kOscToneTip   = "";   // none: the dock offers the test waves
+    // The EQ curve when, after it settles, no frequency can be trusted: the
+    // headline's finding and why (short enough for the smallest window), and
+    // over the plot, why and what to do instead.
+    inline constexpr const char* kCantMapCurve  = "Can't map an EQ curve";
+    inline constexpr const char* kCantMapCurves = "Can't map either EQ curve";
+    inline constexpr const char* kCurveNotFollowed = "output doesn't follow input (distortion or a wrong delay)  -  lower LEVEL or drive";
+    inline constexpr const char* kEqOutputSilent   = "Your plugin's output is silent  -  there is no curve to map: is it muted, or gating the noise?";
+    inline constexpr const char* kCurveNotFollowedHelp =
+        "The output doesn't follow the input closely enough at any frequency. A distorting plugin does this, "
+        "or Pre and Post aren't lined up (check the plugin delay above). "
+        "Lower LEVEL or the plugin's drive, or use the Harmonics and Distortion tabs.";
 }
