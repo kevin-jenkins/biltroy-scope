@@ -588,6 +588,39 @@ TEST_CASE ("Scope: a role segment with another magic is closed and tried again o
     CHECK (holdsSlot (p, *shared));
 }
 
+// A sandboxed host (GarageBand) refuses Scope's POSIX names; both Scopes run
+// in its one process and find each other through the process's own store.
+TEST_CASE ("Scope: under the sandbox two Scopes in one process still take Pre and Post and link")
+{
+    const scope::ProcessSegments::ScopedUse sandboxed (true);
+    BiltroyScopeProcessor a, b;
+    a.prepareToPlay (scopetest::kSR, kBlk);
+    b.prepareToPlay (scopetest::kSR, kBlk);
+    REQUIRE (a.roleSegmentOpenForTest());
+    REQUIRE (b.roleSegmentOpenForTest());
+    REQUIRE (a.preProcessor().ipcOpenForTest());
+    REQUIRE (b.postProcessor().ipcOpenForTest());
+    CHECK (a.activeRole() == Role::Pre);
+    CHECK (b.activeRole() == Role::Post);
+
+    juce::MidiBuffer midi;
+    for (auto* p : { &a, &b })
+    {
+        juce::AudioBuffer<float> buf (2, kBlk);
+        buf.clear();
+        p->setBlockClockForTest (5000u, 0);
+        p->processBlock (buf, midi);
+    }
+    CHECK (b.postProcessor().isPreActive());
+    {
+        // Nothing reached the system's segments.
+        const scope::ProcessSegments::ScopedUse system (false);
+        uint32_t w[1] {};
+        CHECK_FALSE (scope::SharedRegion::peek (scope::kSegmentName, w, 1));
+        CHECK_FALSE (scope::SharedRegion::peek (scope::kRoleSegmentName, w, 1));
+    }
+}
+
 // The plugin's processing cost, through the real processBlock path:
 // Pre stamps its block's end into the shared segment, Post reads it at the
 // start of its block. The clock and threads are the test's.

@@ -33,6 +33,7 @@
 #include <utility>
 #include <JuceHeader.h>
 #include "Post/CpuTiming.h"
+#include "Transport/ProcessSegments.h"
 
 #if JUCE_WINDOWS
  #ifndef WIN32_LEAN_AND_MEAN
@@ -266,6 +267,7 @@ static_assert (std::is_standard_layout<SharedHeader>::value,    "SharedHeader mu
 
 //==============================================================================
 // SharedRegion — the ONLY platform-specific code: create-or-open + map/unmap.
+// Under a sandboxed host the segments are this process's own (ProcessSegments).
 class SharedRegion
 {
 public:
@@ -355,6 +357,7 @@ public:
     {
         if (m_ptr != nullptr) return true;
         m_bytes = bytes;
+        if (ProcessSegments::inUse()) return openInProcess (segmentName);
 
        #if JUCE_WINDOWS
         const juce::String name = "Local\\" + processName (segmentName);
@@ -411,6 +414,7 @@ public:
     void close()
     {
         if (m_ptr == nullptr) return;
+        if (m_inProcess) { forget(); return; }   // the store keeps the block
        #if JUCE_WINDOWS
         UnmapViewOfFile (m_ptr);
         if (m_handle != nullptr) CloseHandle (m_handle);
@@ -425,9 +429,7 @@ public:
         // handful of KB and hold nothing that outlives its heartbeat.
         m_fd = -1;
        #endif
-        m_ptr = nullptr;
-        m_bytes = 0;
-        m_created = false;
+        forget();
     }
 
     void* data()    const { return m_ptr; }
@@ -446,6 +448,12 @@ public:
     static bool peek (const char* segmentName, uint32_t* out, int n)
     {
         const size_t bytes = (size_t) n * sizeof (uint32_t);
+        if (ProcessSegments::inUse())
+        {
+            const void* p = ProcessSegments::find (processName (segmentName), bytes);
+            if (p != nullptr) readWords (p, out, n);
+            return p != nullptr;
+        }
        #if JUCE_WINDOWS
         const juce::String name = "Local\\" + processName (segmentName);
         HANDLE h = OpenFileMappingA (FILE_MAP_READ, FALSE, name.toRawUTF8());
@@ -473,6 +481,23 @@ public:
     }
 
 private:
+    // The segment from this process's own store (ProcessSegments).
+    bool openInProcess (const char* segmentName)
+    {
+        m_ptr = ProcessSegments::open (processName (segmentName), m_bytes, m_created);
+        m_inProcess = m_ptr != nullptr;
+        if (m_ptr == nullptr) forget();
+        return m_inProcess;
+    }
+
+    void forget()
+    {
+        m_ptr = nullptr;
+        m_bytes = 0;
+        m_created = false;
+        m_inProcess = false;
+    }
+
     static void readWords (const void* p, uint32_t* out, int n)
     {
         const auto* w = static_cast<const std::atomic<uint32_t>*> (p);
@@ -482,6 +507,7 @@ private:
     void*  m_ptr     = nullptr;
     size_t m_bytes   = 0;
     bool   m_created = false;
+    bool   m_inProcess = false;   // from ProcessSegments: close() leaves it there
    #if JUCE_WINDOWS
     HANDLE m_handle  = nullptr;
    #else

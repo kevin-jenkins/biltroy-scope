@@ -376,5 +376,6 @@ On a TEST tab the right end of the dock holds the test signal's controls: the ta
 - **Cubase: with a plugin that adds latency ahead of the Scope after it, set the roles by hand** (each Scope's role switch: **Pre** before, **Post** after). Plugin CPU won't show in that chain.
 - **Pro Tools: the two Scopes take their roles at the first Play**, because Pro Tools gives plugins no clock while stopped. They keep them after Stop, and the role switch sets them by hand at any time.
 - **Audio Unit (Logic, GarageBand): closing a project may not ask you to save Scope's settings.** A change to a setting that isn't an automatable parameter (the analysis channel, the role, stored curves, the test tone and view options) doesn't mark the project as changed, so save before closing. VST3 hosts aren't affected.
+- **GarageBand keeps its own Scope preferences.** GarageBand runs plugins in its sandbox, so the palette, saved defaults and update check you set there stay in GarageBand, and those set in other hosts don't reach it.
 - **Invalid samples from earlier in the chain are blamed on your plugin.** NaN that reaches the Scope before your plugin from a plugin ahead of it raises the warning as if your plugin made it.
 

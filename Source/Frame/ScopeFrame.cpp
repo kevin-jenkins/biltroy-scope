@@ -380,13 +380,16 @@ bool ScopeFrame::savePng (const juce::File& f)
     const auto img = snapshotImage();
     if (! img.isValid()) return false;
     juce::MemoryOutputStream png;
-    return juce::PNGImageFormat().writeImageToStream (img, png) && f.replaceWithData (png.getData(), png.getDataSize());
+    return juce::PNGImageFormat().writeImageToStream (img, png) && snapshot::writeInPlace (f, png.getData(), png.getDataSize());
 }
 
 bool ScopeFrame::exportCsv (const juce::File& f)
 {
     const auto t = exportTable();
-    return ! t.empty() && f.replaceWithText (scope::exporting::toCsv (t), false, false, "\r\n");
+    if (t.empty()) return false;
+    juce::MemoryOutputStream csv;
+    csv.writeText (scope::exporting::toCsv (t), false, false, "\r\n");
+    return snapshot::writeInPlace (f, csv.getData(), csv.getDataSize());
 }
 
 bool ScopeFrame::copyImage()
@@ -414,7 +417,7 @@ void ScopeFrame::chooseSnapshot (int itemId)
         tell ("This tab has no numbers to export yet.");
         return;
     }
-    const auto start = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+    const auto start = snapshot::startFolder()
                            .getChildFile (snapshot::fileName (tab, png ? ".png" : ".csv", juce::Time::getCurrentTime()));
     juce::Component::SafePointer<ScopeFrame> safe (this);
     m_chooser = std::make_unique<juce::FileChooser> (png ? "Save PNG" : "Export CSV", start, png ? "*.png" : "*.csv");
