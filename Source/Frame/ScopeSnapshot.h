@@ -27,6 +27,11 @@ juce::Image capture (juce::Component& view, juce::Colour background, float scale
 // A file name for a snapshot of `tab`, legal on every OS ("Attack/Rel" too).
 juce::String fileName (const juce::String& tab, const juce::String& extension, juce::Time when);
 
+// Where Save PNG and Export CSV open: the user's Documents folder. Under the
+// macOS app sandbox `~` is the host's container, so this goes by the user's
+// account, not $HOME; the save dialog may open there and write what's picked.
+juce::File startFolder();
+
 // A packed device-independent bitmap of `img` (BITMAPINFOHEADER, 32 bits,
 // bottom-up rows, opaque): Windows' CF_DIB. Portable, so it can be tested.
 juce::MemoryBlock dib (const juce::Image& img);

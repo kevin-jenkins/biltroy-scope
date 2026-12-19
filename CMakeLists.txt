@@ -58,6 +58,9 @@ juce_add_plugin(BiltroyScope
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES        Analyzer
     AU_MAIN_TYPE           kAudioUnitType_Effect
+    # A sandboxed host (GarageBand) loads it without lowering its security.
+    # Under the sandbox the two Scopes link through ProcessSegments.
+    AU_SANDBOX_SAFE        TRUE
     # Pro Tools has no analyzer category. One instance measures the whole track,
     # never one instance per channel (multi-mono would split a stereo pair).
     AAX_CATEGORY           None

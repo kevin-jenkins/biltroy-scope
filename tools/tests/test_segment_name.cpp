@@ -19,6 +19,9 @@
 #include "helpers.h"
 #include "Plugin/ScopeRole.h"
 
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <cstring>
 
 namespace
@@ -178,4 +181,106 @@ TEST_CASE ("Segment name: Post reports a version clash only while another versio
     }
     CHECK_FALSE (post.isVersionClash());
     post.releaseResources();
+}
+
+//==============================================================================
+// Under a sandboxed host (GarageBand) the segments are this process's own:
+// the sandbox refuses POSIX names without the host's app group, and both
+// Scopes run in the host's one process.
+
+TEST_CASE ("Process segments: the sandbox is read from the environment, on macOS only")
+{
+   #if JUCE_MAC
+    const char* kVar = "APP_SANDBOX_CONTAINER_ID";
+    const char* was = std::getenv (kVar);
+    const juce::String saved = was != nullptr ? juce::String (was) : juce::String();
+    ::setenv (kVar, "com.example.host", 1);
+    CHECK (scope::ProcessSegments::hostIsSandboxed());
+    ::unsetenv (kVar);
+    CHECK_FALSE (scope::ProcessSegments::hostIsSandboxed());
+    if (was != nullptr) ::setenv (kVar, saved.toRawUTF8(), 1);
+   #else
+    CHECK_FALSE (scope::ProcessSegments::hostIsSandboxed());
+   #endif
+}
+
+TEST_CASE ("Process segments: one name is one zeroed block, kept, and never smaller than asked")
+{
+    const auto name = scope::SharedRegion::processName ("BiltroyScopeStoreTest");
+    bool created = false;
+    auto* a = static_cast<uint32_t*> (scope::ProcessSegments::open (name, 256, created));
+    REQUIRE (a != nullptr);
+    CHECK (created);
+    CHECK (reinterpret_cast<uintptr_t> (a) % 64u == 0u);   // as the alignas (64) headers need
+    CHECK (std::all_of (a, a + 64, [] (uint32_t w) { return w == 0u; }));
+    a[3] = 77u;
+
+    auto* b = static_cast<uint32_t*> (scope::ProcessSegments::open (name, 128, created));
+    CHECK_FALSE (created);
+    CHECK (b == a);
+    CHECK (scope::ProcessSegments::find (name, 256) == a);
+    CHECK (scope::ProcessSegments::open (name, 512, created) == nullptr);   // a short block is refused
+    CHECK (scope::ProcessSegments::find (name, 512) == nullptr);
+
+    const auto other = scope::SharedRegion::processName ("BiltroyScopeStoreOther");
+    CHECK (scope::ProcessSegments::find (other, 4) == nullptr);              // find never makes one
+    CHECK (scope::ProcessSegments::find (other, 4) == nullptr);
+    CHECK (static_cast<uint32_t*> (scope::ProcessSegments::open (other, 256, created)) != a);
+    CHECK (created);
+}
+
+TEST_CASE ("Process segments: under the sandbox a region opens from the store, not the system")
+{
+    const scope::ProcessSegments::ScopedUse sandboxed (true);
+    scope::SharedRegion first, second;
+    REQUIRE (first.open (sizeof (scope::SharedHeader), scope::kSegmentName));
+    CHECK (first.created());
+    REQUIRE (second.open (sizeof (scope::SharedHeader), scope::kSegmentName));
+    CHECK_FALSE (second.created());
+    CHECK (second.data() == first.data());
+
+    auto* words = static_cast<std::atomic<uint32_t>*> (first.data());
+    words[0].store (0x11u); words[1].store (0x22u);
+    uint32_t w[2] {};
+    REQUIRE (scope::SharedRegion::peek (scope::kSegmentName, w, 2));
+    CHECK (w[0] == 0x11u);
+    CHECK (w[1] == 0x22u);
+    CHECK_FALSE (scope::SharedRegion::peek ("BiltroyScopeNone", w, 2));
+
+    // Closing leaves the block for the next to open, as a kept name would.
+    first.close();
+    second.close();
+    scope::SharedRegion again;
+    REQUIRE (again.open (sizeof (scope::SharedHeader), scope::kSegmentName));
+    CHECK_FALSE (again.created());
+    CHECK (static_cast<std::atomic<uint32_t>*> (again.data())[0].load() == 0x11u);
+
+    // And the system has no such segment: a sandbox would have refused it.
+    {
+        const scope::ProcessSegments::ScopedUse system (false);
+        CHECK_FALSE (scope::SharedRegion::peek (scope::kSegmentName, w, 2));
+    }
+}
+
+TEST_CASE ("Process segments: Pre and Post link through the store, the layout unchanged")
+{
+    const scope::ProcessSegments::ScopedUse sandboxed (true);
+    uint32_t now = 100000u;
+    scope::Transport pre, post;
+    pre.setClockForTest (&now);
+    post.setClockForTest (&now);
+    REQUIRE (pre.open());
+    REQUIRE (post.open());
+    CHECK (pre.header() == post.header());
+    CHECK (pre.header()->magic.load() == scope::kMagic);
+
+    REQUIRE (pre.claimPre (7u, scope::kHeartbeatTimeoutMs));
+    pre.preHeartbeat();
+    CHECK (post.isPreAlive (scope::kHeartbeatTimeoutMs));
+    scope::CmdBlock c {};
+    c.testToneActive = 1u;
+    REQUIRE (post.writeCommand (c));
+    scope::CmdBlock got {};
+    REQUIRE (pre.readCommand (got));
+    CHECK (got.testToneActive == 1u);
 }

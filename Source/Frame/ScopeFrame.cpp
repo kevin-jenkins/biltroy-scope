@@ -414,7 +414,7 @@ void ScopeFrame::chooseSnapshot (int itemId)
         tell ("This tab has no numbers to export yet.");
         return;
     }
-    const auto start = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+    const auto start = snapshot::startFolder()
                            .getChildFile (snapshot::fileName (tab, png ? ".png" : ".csv", juce::Time::getCurrentTime()));
     juce::Component::SafePointer<ScopeFrame> safe (this);
     m_chooser = std::make_unique<juce::FileChooser> (png ? "Save PNG" : "Export CSV", start, png ? "*.png" : "*.csv");

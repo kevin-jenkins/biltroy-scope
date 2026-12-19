@@ -5,6 +5,10 @@
 
 #include <cstring>
 
+#if JUCE_MAC
+ #include <pwd.h>
+ #include <unistd.h>
+#endif
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
   #define NOMINMAX
@@ -37,6 +41,15 @@ juce::String fileName (const juce::String& tab, const juce::String& extension, j
 {
     return juce::File::createLegalFileName ("Biltroy Scope " + tab.replaceCharacters ("/\\", "--") + " "
                                             + when.formatted ("%Y-%m-%d %H%M%S") + extension);
+}
+
+juce::File startFolder()
+{
+   #if JUCE_MAC
+    if (const passwd* pw = ::getpwuid (::getuid()); pw != nullptr && pw->pw_dir != nullptr)
+        return juce::File (juce::CharPointer_UTF8 (pw->pw_dir)).getChildFile ("Documents");
+   #endif
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
 }
 
 namespace

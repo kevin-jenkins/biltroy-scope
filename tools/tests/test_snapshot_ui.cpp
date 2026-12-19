@@ -12,6 +12,7 @@
 
 #include <clocale>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -150,6 +151,21 @@ TEST_CASE ("Snapshot: the button sits in the title bar beside About, its menu na
     const auto name = scope::snapshot::fileName ("Attack/Rel", ".csv", juce::Time (2026, 11, 17, 9, 5, 7));
     CHECK (name == "Biltroy Scope Attack-Rel 2026-12-17 090507.csv");
     CHECK (juce::File::createLegalFileName (name) == name);
+}
+
+// Under the macOS sandbox $HOME is the host's container; the save dialog
+// still opens in the user's own Documents.
+TEST_CASE ("Snapshot: the save dialog opens in the user's Documents, wherever $HOME points")
+{
+    const auto documents = scope::snapshot::startFolder();
+    CHECK (documents == juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
+   #if JUCE_MAC
+    const juce::String home (std::getenv ("HOME"));
+    ::setenv ("HOME", "/tmp/Library/Containers/com.example.host/Data", 1);
+    CHECK (scope::snapshot::startFolder() == documents);
+    CHECK_FALSE (documents.getFullPathName().contains ("Containers"));
+    ::setenv ("HOME", home.toRawUTF8(), 1);
+   #endif
 }
 
 TEST_CASE ("Snapshot: Save PNG writes the graph at twice its size, as drawn")
