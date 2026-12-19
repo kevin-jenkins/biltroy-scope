@@ -33,8 +33,9 @@ This page covers Cubase's External FX in detail, then Logic and Pro Tools.
 3. **Insert it.** On an audio track, put Biltroy Scope in an insert slot, the External FX
    you made in the next slot down, and a second Biltroy Scope in the slot after that.
 4. **Set the roles by hand.** In the first Scope's window choose **Pre** on its role switch;
-   in the second, **Post**. Cubase reports the external effect's delay as plugin latency,
-   and with latency ahead of the Scope after it, Scope can't tell the two apart on its own.
+   in the second, **Post**. Cubase reports the external effect's delay as plugin latency, and
+   with latency ahead of the second Scope its timeline can't put the two in order; Scope then
+   works the order out from the audio, but setting the roles by hand is the sure way.
 5. **Leave the External FX's gains at 0 dB** (its send and return gain), so the curve shows
    the loop and not the insert's trims. Cubase's **Check Delay Compensation** in the External
    FX's window lines the track up with the rest of your project; Scope doesn't need it, and it
@@ -48,7 +49,7 @@ This page covers Cubase's External FX in detail, then Logic and Pro Tools.
 **The delay.** Within a few seconds of audio the second Scope finds the round trip's delay and
 lines the first Scope's audio up with it. The **EQ Curve** tab shows it over the plots as
 *Plugin delay N samples (x ms), lined up*; Dynamics, Waveform, Compression and Attack / Release
-show it in the line under the headline.
+show it in the line under the headline, as *lined up for N samples (x ms) of plugin delay*.
 
 The round trip is your host's output buffer, the interface's output converter, whatever is in the
 loop, the input converter and the input buffer. So it is roughly two buffers plus a millisecond or two:
@@ -61,9 +62,12 @@ loop, the input converter and the input buffer. So it is roughly two buffers plu
 | 44.1 kHz | 1024 samples | 48 ms |
 | 44.1 kHz | 2048 samples | 95 ms |
 
-Drivers add their own safety buffers, so yours may read a little more. From 10 ms on, Scope adds
-*normal for external hardware or a lookahead plugin* to the delay, so a large number doesn't read
-as a fault. Scope looks for a delay of up to 250 ms, which covers a 2048-sample buffer at
+Drivers add their own safety buffers, so yours may read a little more. From 10 ms on, the line
+under the headline reads *lined up for x ms, normal for external hardware or a lookahead plugin*
+instead (on **EQ Curve**, *plugin delay x ms, normal for ...*), so a large number doesn't read as a
+fault. Just after you reopen the window it says *as last measured* instead, until the audio has
+confirmed the delay again; and on Waveform, while its test wave sets the delay, it says *found
+from the test wave*. Scope looks for a delay of up to 250 ms, which covers a 2048-sample buffer at
 44.1 kHz with room to spare.
 
 **The curve.** The EQ curve shows the loop's frequency response and the phase panel its phase,

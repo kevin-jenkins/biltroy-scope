@@ -15,6 +15,8 @@
 #include <JuceHeader.h>
 #include "Names.h"
 
+#include <cmath>
+
 namespace scope
 {
     // From this delay on, the note adds the hint. Ordinary plugins stay well
@@ -28,9 +30,12 @@ namespace scope
 
     namespace delay_note
     {
-        inline bool isLarge (double ms) { return ms >= kLargeDelayMs; }
+        // To the tenth of a ms the note shows, so a delay that reads 10.0 ms
+        // always gets the hint.
+        inline double shownMs (double v) { return std::round (v * 10.0) / 10.0; }
+        inline bool isLarge (double v) { return shownMs (v) >= kLargeDelayMs; }
 
-        inline juce::String ms (double v) { return juce::String (v, 1) + " ms"; }
+        inline juce::String ms (double v) { return juce::String (shownMs (v), 1) + " ms"; }
 
         // The tabs that line Pre up sample by sample: the delay in force,
         // and, when kept from before the window opened, that it was not

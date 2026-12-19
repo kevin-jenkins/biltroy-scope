@@ -193,17 +193,42 @@ TEST_CASE ("External hardware: a large delay's hint shows in the status line, a 
     }
 }
 
-// The threshold is where the hint starts, and nowhere else.
-TEST_CASE ("External hardware: the hint starts at kLargeDelayMs")
+// The threshold is where the hint starts, as the note shows the delay: a
+// delay that reads 10.0 ms gets it, one that reads 9.9 ms doesn't.
+TEST_CASE ("External hardware: the hint starts at kLargeDelayMs, as shown")
 {
     constexpr double sr = scopetest::kSR;
-    const int at = (int) std::lround (scope::kLargeDelayMs * sr / 1000.0);
-    CHECK (scope::delay_note::linedUp (at, sr, true).contains (Names::kLargeDelayHint));
-    CHECK_FALSE (scope::delay_note::linedUp (at - 1, sr, true).contains (Names::kLargeDelayHint));
-    CHECK (scope::delay_note::eqCurve (scope::kLargeDelayMs).isNotEmpty());
-    CHECK (scope::delay_note::eqCurve (scope::kLargeDelayMs - 0.01).isEmpty());
+    // 478 samples is 9.958 ms, shown as 10.0; 477 is 9.9375, shown as 9.9.
+    CHECK (scope::delay_note::linedUp (478, sr, true) == "lined up for 10.0 ms, " + juce::String (Names::kLargeDelayHint));
+    CHECK (scope::delay_note::linedUp (477, sr, true) == "lined up for 477 samples (9.9 ms) of plugin delay");
+    CHECK (scope::delay_note::eqCurve (scope::kLargeDelayMs - 0.04) == "plugin delay 10.0 ms, " + juce::String (Names::kLargeDelayHint));
+    CHECK (scope::delay_note::eqCurve (scope::kLargeDelayMs - 0.06).isEmpty());
     // A delay kept from before the window opened says so, in place of the hint.
-    CHECK (scope::delay_note::linedUp (at, sr, false) == "lined up for 480 samples (10.0 ms) of plugin delay, as last measured");
+    CHECK (scope::delay_note::linedUp (480, sr, false) == "lined up for 480 samples (10.0 ms) of plugin delay, as last measured");
+}
+
+// Through the editor: a window reopened on a hardware loop keeps the delay
+// as last measured, without the hint, until the audio confirms it; a tab
+// that lines nothing up has no note.
+TEST_CASE ("External hardware: a kept delay says so before the hint, and a tab that lines nothing up says nothing")
+{
+    constexpr double sr = scopetest::kSR;
+    const int large = roundTrip (256);
+    Rig rig (sr);
+    HardwareLoop hw { large, sr };
+    const auto pre = preNoise (rig.seconds (6.0));
+    rig.play (pre, hw.render (pre));
+    REQUIRE (rig.p.getAlignLag() == large);
+
+    rig.e.reset();   // the host closes the window and opens it again
+    rig.e = openPostUi (rig.p);
+    rig.e->selectTabForTest (E::TabTransfer);
+    rig.e->tickForTest();
+    CHECK (rig.e->delayNoteForTest() == "lined up for 592 samples (12.3 ms) of plugin delay, as last measured");
+
+    rig.e->selectTabForTest (E::TabSpectrum);
+    rig.e->tickForTest();
+    CHECK (rig.e->delayNoteForTest().isEmpty());
 }
 
 // The longest note the hint makes, the search's longest delay, fits the
