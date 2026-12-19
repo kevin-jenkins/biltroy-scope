@@ -11,8 +11,8 @@
     lag outlives the window; a new window calls reconfirm().
 
     While the Attack/Release step plays (setStepTone), the estimates come
-    from its edges instead (stepLag): a tone, stepped or not, is no
-    music to find a delay from.
+    from its timing marks and edges instead (stepLag): a tone, stepped or
+    not, is no music to find a delay from.
 
     The estimate itself (up to about 250 ms at 192 kHz, when only the
     waveform can place the delay) runs on the tracker's own

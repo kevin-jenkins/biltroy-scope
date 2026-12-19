@@ -2,8 +2,10 @@
 // release 100 ms) with the level step and assert the measured GR-vs-time curve.
 #include "doctest.h"
 #include "helpers.h"
+#include "step_mark.h"
 #include "Post/PostProcessor.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -587,5 +589,54 @@ TEST_CASE ("Envelope: windows holding a runaway level are left out")
             }
         CHECK (nv > curve->bins / 2);
         CHECK (bad == 0);
+    }
+}
+
+// Pre's timing mark before each rise (StepMark.h) doesn't show in the curve:
+// a compressor driven by the marked step reads the same gain reduction, bin
+// for bin, as one driven by the same step without it, and the fit times it
+// the same.
+TEST_CASE ("Envelope: the step's timing mark doesn't show in the curve or its timings")
+{
+    const double sr = scopetest::kSR;
+    const int n = 20 * (int) sr;                                  // 20 cycles
+    struct Reading { P::EnvResult curve; scope::EnvelopeFit fit; };
+    auto measure = [&] (const std::vector<float>& pre, double attackMs)
+    {
+        P proc;
+        proc.prepareToPlay (sr, scopetest::kBlk);
+        scope::CmdBlock c {};
+        c.dynMeasureMode = scope::StimLevelStep;
+        proc.postCommand (c);
+        const auto post = scopetest::compressAt (pre, sr, attackMs);
+        for (int at = 0; at < n; at += scopetest::kBlk)
+            proc.injectEnvelopeBlock (pre.data() + at, post.data() + at, scopetest::kBlk, (uint32_t) (at % (int) sr));
+        Reading r;
+        proc.getEnvelope (r.curve);
+        r.fit = proc.getEnvelopeFit();
+        return r;
+    };
+    const auto marked = scopetest::markedStep (n, sr);
+    const auto plain  = scopetest::withoutMark (marked, sr);
+    REQUIRE (marked != plain);
+    for (double attackMs : { 0.1, 1.0, 10.0 })
+    {
+        CAPTURE (attackMs);
+        const auto m = measure (marked, attackMs), p = measure (plain, attackMs);
+        float worst = 0.0f;
+        for (int b = 0; b < P::kEnvBins; ++b)
+        {
+            CHECK (m.curve.valid[(size_t) b] == p.curve.valid[(size_t) b]);
+            if (m.curve.valid[(size_t) b] && p.curve.valid[(size_t) b])
+                worst = std::max (worst, std::abs (m.curve.grDb[(size_t) b] - p.curve.grDb[(size_t) b]));
+        }
+        CHECK (worst <= 0.01f);
+        REQUIRE (m.fit.steps == 2);
+        REQUIRE (p.fit.steps == 2);
+        for (int s = 0; s < 2; ++s)
+        {
+            CHECK (m.fit.step[(size_t) s].reading == p.fit.step[(size_t) s].reading);
+            CHECK (m.fit.step[(size_t) s].ms == doctest::Approx (p.fit.step[(size_t) s].ms).epsilon (0.001));
+        }
     }
 }
