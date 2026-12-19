@@ -62,6 +62,27 @@ is in the release too, and runs pluginval at strictness 7 on the VST3. Its artif
 `BiltroyScope-<version>-Windows-x64.zip`. The batch check runs both scripts as well, so a source
 file the plugin target misses fails it.
 
+The main Windows download is an installer, `BiltroyScope-<version>-Windows-x64-Setup.exe`, made by
+`packaging/make-installer.ps1` with Inno Setup 6 (`packaging/installer.iss`); the zip stays beside
+it for copying by hand. The installer runs as administrator and installs for all users: the VST3
+in `C:\Program Files\Common Files\VST3`, and the AAX in
+`C:\Program Files\Common Files\Avid\Audio\Plug-Ins`, Avid's folder, whether or not Pro Tools is
+installed yet. Each format is a component, both ticked on a first install; an upgrade keeps the
+choice. It installs over a copy put there by hand from a zip, and removes files an older build
+left in the bundles. A DAW holding the plugin stops it before anything changes. Its uninstaller
+removes both bundles; a DAW holding either stops it too. Apps shows it as Biltroy Scope, by Biltroy Audio LLC, at its version.
+
+The published installer is signed, and so is its uninstaller, in two compiles:
+`make-installer.ps1 -SignedUninstallerDir <folder>` stops with exit 8 once Inno Setup has written
+the unsigned uninstaller there; sign that file in place and run the same command again.
+`-RequireSigned` refuses a VST3 that isn't signed yet. `packaging/installer_test.ps1` installs,
+upgrades and uninstalls a setup for real and checks each step; it puts back a Scope already
+installed on the machine. `packaging/test_installer.py` checks the script and the installer
+without installing anything, and runs with the other suites. The batch check (`Unit tests`) runs
+`packaging/installer-rehearsal.ps1`: the signed release's installer steps end to end, with a
+throwaway certificate in place of the release's signing service. The `Windows release` workflow
+makes the unsigned installer and runs `installer_test.ps1` on it, and uploads only the zip.
+
 ## AAX
 
 Neither release workflow's artifact holds the AAX: the Windows workflow doesn't build it, and the
@@ -76,10 +97,12 @@ release builds are signed and lists the scripts and their settings.
 
 When a release is published, the **Publish downloads** workflow
 (`.github/workflows/publish-downloads.yml`) copies its files to download.biltroyaudio.com and
-updates the feed Scope's update check reads (`packaging/scope_feed.py`). The GitHub release gets a
-`SHA256SUMS` file too, and it is where the site's Windows download comes from: browsers block the
-Windows zip from download.biltroyaudio.com, so the site sends it from the release, and the feed's
-`url` for Windows names the release asset. The macOS files come from download.biltroyaudio.com.
+updates the feed Scope's update check reads (`packaging/scope_feed.py`). From 2.0.2 the feed's
+`windows-x64` file, the site's Windows button, is the installer, and `windows-x64-zip` is the zip;
+before, `windows-x64` is the zip. The GitHub release gets a `SHA256SUMS` file too, and it is where
+the site's Windows downloads come from: browsers block the Windows zip from
+download.biltroyaudio.com, so the site sends both Windows files from the release, and the feed's
+`url` for each names the release asset. The macOS files come from download.biltroyaudio.com.
 
 A released file is never overwritten, with one exception: a Windows zip whose binaries were
 Authenticode-signed after it was released. Once the release's copy has been replaced, run the
