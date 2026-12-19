@@ -22,6 +22,7 @@
 #include "Pre/PreProcessor.h"
 #include "Post/PostProcessor.h"
 #include "ScopeRole.h"
+#include "ProjectEdits.h"
 
 #include <optional>
 
@@ -54,12 +55,7 @@ public:
     int                getNumPrograms()                             override { return 1;  }
     int                getCurrentProgram()                          override { return 0;  }
     void               setCurrentProgram (int)                      override {}
-    // Named: on AU, each edit reports a program change (scope::projectChanged),
-    // and the AU wrapper then makes this the host's current preset, saved with
-    // the project. Empty, that would be a nameless preset; "Untitled" is the
-    // name JUCE's preset menu already gives it.
-    static constexpr const char* kProgramName = "Untitled";
-    const juce::String getProgramName    (int)                      override { return kProgramName; }
+    const juce::String getProgramName    (int)                      override { return {}; }
     void               changeProgramName (int, const juce::String&) override {}
 
     // <BiltroyScopeState version="1" role="auto|pre|post"> with the Pre and
@@ -101,6 +97,12 @@ public:
     // here or its window isn't open (only the host can open it).
     bool showPostWindow() const;
 
+    // A setting saved with the project changed, and no parameter carries it:
+    // tells the host, so it asks to save. Message thread.
+    void tellProjectChanged() { m_edits.tell(); }
+    // The hidden "edits" parameter that tells an AU host; nullptr outside AU.
+    const juce::AudioParameterInt* editsParameter() const { return m_edits.parameter(); }
+
     PreProcessor&  preProcessor()  { return *m_pre; }
     PostProcessor& postProcessor() { return *m_post; }
 
@@ -130,6 +132,7 @@ private:
 
     std::unique_ptr<PreProcessor>  m_pre;
     std::unique_ptr<PostProcessor> m_post;
+    scope::ProjectEdits            m_edits { *this };
 
 
     scope::SharedRegion   m_roleRegion;   // "BiltroyScopeRole"
