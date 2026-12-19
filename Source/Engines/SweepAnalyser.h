@@ -8,7 +8,8 @@
     a worker thread looks for a new capture every kPollMs (one atomic load)
     and runs analysePending(); a reader copies what it published when
     generation() moves. Without it (tests), analysePending() runs where it
-    is called. A capture that gives nothing (Pre or Post silent) moves the
+    is called. Beside the THD it publishes the capture's Hammerstein
+    kernels (Hammerstein.h), at an order a reader chooses. A capture that gives nothing (Pre or Post silent) moves the
     generation but leaves the last good result published, so a reader that
     comes later (an editor reopened) still finds it.
 
@@ -23,6 +24,7 @@
 #include "Sweep.h"
 #include "SweepDistortion.h"
 #include "DriveFamily.h"
+#include "Hammerstein.h"
 
 #include <atomic>
 #include <memory>
@@ -82,6 +84,7 @@ public:
         {
             m_status.store ((int) d.status);
             if (d.valid) m_result = std::move (d);
+            if (ok) publishKernels (std::move (r));
         }
         m_gen.fetch_add (1);
         return true;
@@ -97,6 +100,31 @@ public:
     {
         const juce::ScopedLock sl (m_resultLock);
         out = m_result;
+    }
+
+    // The Hammerstein kernels of the last capture read at the user's
+    // level, solved to the order set (1 .. 7, hammerstein::kDefaultOrder
+    // until set). A new order solves the same capture again, at once.
+    void setKernelOrder (int order)
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        const int o = hammerstein::clampOrder (order);
+        if (o == m_kernelOrder) return;
+        m_kernelOrder = o;
+        m_kernels = hammersteinFrom (m_kernelSweep, o);
+        m_kernelGen.fetch_add (1);
+    }
+    int kernelOrder() const
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        return m_kernelOrder;
+    }
+    // Moves whenever the kernels are solved again.
+    uint32_t kernelGeneration() const { return m_kernelGen.load(); }
+    void readKernels (HammersteinKernels& out) const
+    {
+        const juce::ScopedLock sl (m_resultLock);
+        out = m_kernels;
     }
 
     // The response at several drive levels. While on, every
@@ -150,6 +178,13 @@ public:
     }
 
 private:
+    void publishKernels (SweepResult&& r)   // m_resultLock
+    {
+        m_kernels = hammersteinFrom (r, m_kernelOrder);
+        m_kernelSweep = std::move (r);
+        m_kernelGen.fetch_add (1);
+    }
+
     void startFamilyOver()   // m_resultLock
     {
         m_family.clear();
@@ -183,6 +218,10 @@ private:
     bool                          m_familyOn = false;   // m_resultLock
     uint32_t                      m_familyEpoch = 0; // m_resultLock: cycles begun before it are not filed
     uint32_t                      m_thdEpoch = 0;    // m_resultLock: nor published as THD (begun with the family on)
+    SweepResult                   m_kernelSweep;     // m_resultLock: the capture the kernels are from
+    HammersteinKernels            m_kernels;         // m_resultLock
+    int                           m_kernelOrder = hammerstein::kDefaultOrder;   // m_resultLock
+    std::atomic<uint32_t>         m_kernelGen { 0 };
     std::atomic<uint32_t>         m_familyGen { 0 };
     std::atomic<uint32_t>         m_gen { 0 };
     std::atomic<int>              m_status { (int) SweepStatus::None };

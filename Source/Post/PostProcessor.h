@@ -274,6 +274,13 @@ public:
     void     getSweepDistortion (scope::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
     scope::SweepStatus sweepStatus () const                         { return m_sweepAnalyser.status(); }
     bool     analyseSweepPendingForTest ()                        { return m_sweepAnalyser.analysePending(); }
+    // The last capture's Hammerstein kernels (scope::HammersteinKernels),
+    // solved to the order set (1 .. 7); a new order solves it again at
+    // once. A reader copies them when the generation moves.
+    void     setHammersteinOrder (int order)                      { m_sweepAnalyser.setKernelOrder (order); }
+    int      getHammersteinOrder () const                         { return m_sweepAnalyser.kernelOrder(); }
+    uint32_t hammersteinGeneration () const                       { return m_sweepAnalyser.kernelGeneration(); }
+    void     getHammerstein (scope::HammersteinKernels& out) const { m_sweepAnalyser.readKernels (out); }
     // The response at several drive levels. While on, the
     // sweep steps through the levels (withSweepCommand asks Pre for the next
     // one each time a capture is filed) in place of getSweepLevelDb, each
