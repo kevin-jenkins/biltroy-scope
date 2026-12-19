@@ -123,8 +123,10 @@ public:
     void setLatencyForTest (int samples) { m_latSamples = samples; m_latMs = (float) (1000.0 * samples / m_sampleRate); }
 
     static constexpr const char* kPostName    = "Your plugin";
-    // Frames before a curve with no trusted bins is reported as unmeasurable.
+    // Settled frames with no curve judged before it is reported as unmeasurable.
     static constexpr int kSettleFrames = 16;
+    // Judged frames in a row before a curve that couldn't be mapped reads again.
+    static constexpr int kLeaveFrames = 8;
     // The row's controls: Scope's size.controlHeight and size.segmentHeight.
     static constexpr int kControlH = TitleRow::kHeight, kSegmentH = TitleRow::kSegmentH;
 
@@ -288,7 +290,24 @@ private:
     PostProcessor::MeasResult       m_meas;     // one-curve mode
     PostProcessor::StereoMeasResult m_stMeas;   // two-curve mode
     int    m_frames = 0;                       // frames behind what is shown
-    int    m_judgedAtFrame = 0;                // m_frames when a curve was last judged: noteJudged
+    // Whether the measurement can't be mapped, held both ways so a coherence
+    // near the bar doesn't flicker: on once no curve has been judged for
+    // kSettleFrames settled frames, off once one has been for kLeaveFrames in a
+    // row. A new measurement (fewer frames than last seen) starts it over.
+    struct CantMapHold
+    {
+        int  seen = 0, judgedAt = 0, unjudgedAt = 0;
+        bool on = false;
+        void note (int frames, bool judged)
+        {
+            if (frames < seen) *this = {};
+            seen = frames;
+            (judged ? judgedAt : unjudgedAt) = frames;
+            on = on ? frames - unjudgedAt < kLeaveFrames
+                    : frames - judgedAt >= kSettleFrames;
+        }
+    };
+    CantMapHold m_cantMap;
     double m_sampleRate = 0.0;
     int    m_n = PostProcessor::kEqFftDefault;   // FFT size of what is shown
     Curve  m_curve[2];                         // [1] used in two-curve mode only

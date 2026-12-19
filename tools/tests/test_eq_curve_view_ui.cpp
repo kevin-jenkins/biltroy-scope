@@ -591,6 +591,21 @@ TEST_CASE ("EQ curve: a curve that stops following its input waits kSettleFrames
     CHECK (r.e->headlineText().finding == Names::kCantMapCurve);
 }
 
+TEST_CASE ("EQ curve: the warning leaves only once a curve has been judged for a few frames in a row")
+{
+    FedEq r;
+    r.feedTo (LinearView::kSettleFrames * 3, Out::Own);
+    REQUIRE (r.e->headlineText().finding == Names::kCantMapCurve);
+    // The plugin follows again: frame by frame until the curve is judged
+    // (Store opens), as a lone bin crossing the bar by chance would be.
+    for (int guard = 0; ! r.eq().storeEnabledForTest() && guard < 40; ++guard)
+        r.feedTo (r.framesNow() + 1, Out::Follows);
+    REQUIRE (r.eq().storeEnabledForTest());
+    CHECK (r.e->headlineText().finding == Names::kCantMapCurve);   // one judged frame doesn't end it
+    r.feedTo (r.framesNow() + LinearView::kLeaveFrames, Out::Follows);
+    CHECK (r.e->summaryForTest().text.startsWith ("Cuts up to"));
+}
+
 TEST_CASE ("EQ curve: a curve drawn bright but never judged keeps the plot and its cursor; the headline still warns")
 {
     FedEq r;

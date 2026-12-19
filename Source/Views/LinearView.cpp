@@ -422,15 +422,12 @@ void LinearView::update()
     syncStoreEnabled();
 }
 
-// Remembers the last settled frame any curve was judged at (or a new
-// measurement's start), so cantMap() waits kSettleFrames from it: a curve
-// whose coherence hovers near the bar doesn't flicker between a reading and
-// the warning. Before it settles, a few frames' coherence crosses the bar by
-// chance somewhere, so a reading then doesn't count.
+// Feeds the can't-map hold this frame's judgement. Before the curve settles,
+// a few frames' coherence crosses the bar by chance somewhere, so a reading
+// then doesn't count.
 void LinearView::noteJudged()
 {
-    if (m_frames < m_judgedAtFrame || (m_frames >= kSettleFrames && anyJudged()))
-        m_judgedAtFrame = m_frames;
+    m_cantMap.note (m_frames, m_frames >= kSettleFrames && anyJudged());
 }
 
 // Hairline cursor: hover to read values; click to lock/unlock. Live across
@@ -879,11 +876,11 @@ bool LinearView::anyJudged() const
     return false;
 }
 
-// No curve has had a frequency judged for kSettleFrames frames: the output
+// No curve has had a frequency judged for a while (CantMapHold): the output
 // doesn't follow the input, however long it averages.
 bool LinearView::cantMap() const
 {
-    return ! m_byLevel && m_frames - m_judgedAtFrame >= kSettleFrames && ! anyJudged();
+    return ! m_byLevel && m_frames > 0 && m_cantMap.on;
 }
 
 // Calls f (curve, bin) for each bin of each shown curve in the band the
