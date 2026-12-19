@@ -295,6 +295,36 @@ TEST_CASE ("Sweep analyser: each new capture is analysed once and published")
     CHECK_FALSE (a.analysePending());                 // and it isn't analysed again
 }
 
+TEST_CASE ("Sweep analyser: a capture Post heard nothing of keeps the last good kernels")
+{
+    // Pre plays the sweep but Post hears nothing (a muted insert): THD says
+    // so, and the kernels stay the last good capture's, not a solve of
+    // silence.
+    scope::SweepEngine e;
+    e.prepare (scopetest::kSR);
+    e.setLength (0);
+    scope::SweepAnalyser a (e);
+    pushCycle (e, Shaper {});
+    REQUIRE (a.analysePending());
+    scope::HammersteinKernels k;
+    a.readKernels (k);
+    REQUIRE (k.valid);
+    CHECK (k.capture == 1u);
+    const auto gen = a.kernelGeneration();
+
+    const auto p = e.plan();
+    std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples, 0.0f);
+    for (int i = 0; i < p.cycleSamples; ++i) pre[(size_t) i] = (float) (0.5 * sw::sample (p, i));
+    for (int pos = 0; pos < p.cycleSamples; pos += 4096)
+        e.push (pre.data() + pos, post.data() + pos, std::min (4096, p.cycleSamples - pos), pos, true);
+    REQUIRE (a.analysePending());
+    CHECK (a.status() == scope::SweepStatus::NoFundamental);
+    CHECK (a.kernelGeneration() == gen);
+    a.readKernels (k);
+    CHECK (k.valid);
+    CHECK (k.capture == 1u);
+}
+
 TEST_CASE ("Sweep analyser: started, it analyses on its own thread; stopped, it doesn't")
 {
     scope::SweepEngine e;

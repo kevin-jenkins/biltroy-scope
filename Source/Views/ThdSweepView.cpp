@@ -70,8 +70,6 @@ juce::String levelText (float pct)
 constexpr int    kLegacyBins = 120;
 constexpr double kLegacyLoHz = 50.0, kLegacyHiHz = 5000.0;
 
-const char* const kNotHearingPre = "Post isn't hearing Pre's sweep - check the routing (Pre before the plugin, Post after it, on the same track)";
-
 // THD read clear of the floor at point i (not "<fl").
 bool thdRead (const scope::SweepDistortion& d, int i) { return d.thdOk[(size_t) i] && ! d.thdFl[(size_t) i]; }
 
@@ -86,6 +84,7 @@ ThdSweepView::ThdSweepView (PostProcessor& p)
     : m_proc (p), m_slots (p.references(), scope::refs::Tab::Distortion)
 {
     m_proc.startSweepBackground();   // analyses each capture off the message thread
+    addAndMakeVisible (m_modeSeg);
 
     m_measureBtn.setClickingTogglesState (true);
     m_measureBtn.getProperties().set ("armed", true);
@@ -208,11 +207,13 @@ std::vector<ThdSweepView::Stored> ThdSweepView::stored() const
 
 void ThdSweepView::freezeForTest() { m_slots.storeForTest(); repaint(); }
 
-// Right to left along the title row: Measure (where the view shows its own),
-// the stored curves, then the sweep lengths as one segmented group.
+// The mode segments at the title row's left; right to left along it:
+// Measure (where the view shows its own), the stored curves, then the sweep
+// lengths as one segmented group.
 void ThdSweepView::resized()
 {
     auto row = titleRow().toNearestInt();
+    m_modeSeg.setBounds (row.withWidth (m_modeSeg.preferredWidth()));
     if (m_measureBtn.isVisible())
     {
         m_measureBtn.setBounds (row.removeFromRight (kButtonW));
@@ -235,6 +236,15 @@ double ThdSweepView::rateShown() const
 juce::Rectangle<float> ThdSweepView::titleRow() const
 {
     return TitleRow::in (getLocalBounds());
+}
+
+// Between the mode segments and the sweep lengths: at the smallest window
+// the engineering term gives way rather than run under the lengths.
+juce::Rectangle<float> ThdSweepView::titleArea() const
+{
+    auto r = titleRow().withTrimmedLeft ((float) (m_modeSeg.preferredWidth() + DistortionModeSegments::kGapAfter));
+    r.setRight (juce::jmax (r.getX(), (float) m_lengthBtn[0].getX() - (float) kGroupGap));
+    return r;
 }
 
 scope::plot::Plot ThdSweepView::plot() const
@@ -382,8 +392,8 @@ juce::String ThdSweepView::statusText() const
     // capture, goes with it.
     if (m_proc.isSweepMeasuring() && m_running)
         return "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
-             + (notHearingPre() ? juce::String ("  -  ") + kNotHearingPre : juce::String());
-    if (notHearingPre()) return kNotHearingPre;
+             + (notHearingPre() ? juce::String ("  -  ") + Names::kNotHearingPre : juce::String());
+    if (notHearingPre()) return Names::kNotHearingPre;
     if (m_proc.isSweepMeasuring()) return "Waiting for Pre to play the sweep";
     if (! m_dist.valid)
         return juce::String (Names::kPressMeasure) + " - Pre plays a sweep from 20 Hz up and every harmonic is read from it";
@@ -433,7 +443,11 @@ void ThdSweepView::paint (juce::Graphics& g)
     g.fillAll (m_style.background);
     const auto p = plot();
     if (! p.isValid()) return;
-    p.drawTitle (g, titleRow(), kPlotTitle, kPlotTech);
+    {
+        juce::Graphics::ScopedSaveState clip (g);
+        g.reduceClipRegion (titleArea().toNearestInt());
+        p.drawTitle (g, titleArea(), kPlotTitle, kPlotTech);
+    }
     p.drawWell (g);
     p.drawYGrid (g, scope::plot::linearTicks (p.yAxis(), 8));
     p.drawXGrid (g, scope::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f));
@@ -500,7 +514,7 @@ void ThdSweepView::mouseDoubleClick (const juce::MouseEvent& e)
 
 ViewTheme::Summary ThdSweepView::summary() const
 {
-    if (notHearingPre()) return { kNotHearingPre };
+    if (notHearingPre()) return { Names::kNotHearingPre };
     double sum = 0.0; int n = 0, under = 0; float hi = 0.0f; double hiHz = 0.0;
     for (int i = 0; i < m_dist.size(); ++i)
     {

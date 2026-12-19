@@ -32,6 +32,7 @@
 #include "Views/TransferView.h"
 #include "Views/EnvelopeView.h"
 #include "Views/ThdSweepView.h"
+#include "Views/HammersteinView.h"
 #include "Views/NullView.h"
 #include "Views/ExportTable.h"
 
@@ -93,6 +94,11 @@ public:
     // Saved with the project. The twin tone plays on the Harmonics tab only.
     void     setHarmonicsShape (uint32_t shape);
     uint32_t harmonicsShape() const noexcept { return m_harmShape; }
+    // The Distortion tab's view: THD by frequency, or the Hammerstein
+    // kernels from the same sweep. Saved with the project as view state
+    // (it doesn't mark the project changed), as the kernels' order is.
+    void     setDistortionMode (scope::DistortionMode mode);
+    scope::DistortionMode distortionMode() const noexcept { return m_distMode; }
     // The Waveform tab's test wave: the sine, or a band-limited square,
     // saw or triangle (scope::ToneShape), at TONE and LEVEL. Saved with the
     // project; it plays on the Waveform tab only, while its Measure is on.
@@ -183,6 +189,7 @@ public:
         m_linearView.setPlotStyle (s);
         m_transferView.setPlotStyle (s);
         m_thdView.setPlotStyle (s);
+        m_kernelView.setPlotStyle (s);
         m_harmView.setPlotStyle (s);
         m_imdView.setPlotStyle (s);
         m_envelopeView.setPlotStyle (s);
@@ -192,6 +199,7 @@ public:
     TransferView&     transferView()     noexcept { return m_transferView; }
     EnvelopeView&     envelopeView()     noexcept { return m_envelopeView; }
     ThdSweepView&     thdView()          noexcept { return m_thdView; }
+    HammersteinView&  kernelView()       noexcept { return m_kernelView; }
     NullView&         nullView()         noexcept { return m_nullView; }
     const LinearView& linearView() const noexcept { return m_linearView; }
 
@@ -209,7 +217,7 @@ private:
     // order they were added, and a tab's own Measure: its view's, or the
     // shared tone on Harmonics and Waveform.
     juce::Component* tabView (int tab);
-    std::array<juce::Component*, 11> allViews();
+    std::array<juce::Component*, 12> allViews();
     MeasureControl*       measureControl (int tab);
     const MeasureControl* measureControl (int tab) const;
     bool toneIsTabs (int tab) const;   // the tone plays as that tab's own signal
@@ -233,6 +241,7 @@ private:
     double   m_toneFreq  = 1000.0;
     double   m_toneLevel = -6.0;    // test-tone level, dBFS
     uint32_t m_harmShape = scope::ToneSine;   // the Harmonics tab's test signal (scope::ToneShape)
+    scope::DistortionMode m_distMode = scope::DistortionMode::Thd;   // the Distortion tab's view
     uint32_t m_wave      = scope::ToneSine;   // the Waveform tab's test wave (scope::ToneShape)
     double   m_waveHz    = 100.0;           // its TONE: a few cycles in the default 20 ms window
     double   m_waveDb    = -6.0;            // its LEVEL, the wave's peak in dBFS
@@ -260,6 +269,7 @@ private:
     TransferView      m_transferView;
     EnvelopeView      m_envelopeView;
     ThdSweepView      m_thdView;
+    HammersteinView   m_kernelView;
     NullView          m_nullView;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PostTabs)
