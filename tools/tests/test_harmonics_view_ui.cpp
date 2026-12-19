@@ -500,7 +500,7 @@ TEST_CASE ("Harmonics: the aliasing column, its label, its hover and the headlin
     r.v->setResultForTest (aliasResult());
     const double total = 20.0 * std::log10 (aliasResult().post.aliasAmp / 0.5);
     CHECK (r.v->barLabelForTest (HarmonicsView::kAliasCol) == juce::String (juce::roundToInt (total)));
-    CHECK (r.v->summary().text.endsWith ("aliasing may be audible: 13 kHz, 70 dB below the tone"));
+    CHECK (r.v->summary().text.endsWith ("aliasing may be audible: 13.0 kHz, 70 dB below the tone"));
     const auto rows = r.v->readoutForTest (HarmonicsView::kAliasCol);
     REQUIRE (rows.size() == 6);
     CHECK (rows[1].contains (juce::String (juce::roundToInt (total)) + " dB"));
@@ -929,6 +929,24 @@ TEST_CASE ("Harmonics: the headline says whether aliasing may be heard, by the l
     r.v->setResultForTest (at (2000.0, { { 17200.0, -48.0, 13 }, { 5000.0, -80.0, 21 } }));
     CHECK (subline() == "no audible aliasing");
     CHECK_FALSE (hinted());
+
+    // Likely heard: its number never rounds to the -60 dB line; may be, to the nearest dB.
+    r.v->setResultForTest (at (2000.0, { { 8460.0, -59.6, 59 } }));
+    CHECK (subline() == "aliasing likely audible: 8.5 kHz, 59 dB below the tone");
+    r.v->setResultForTest (at (2000.0, { { 8460.0, -60.4, 59 } }));
+    CHECK (subline() == "aliasing may be audible: 8.5 kHz, 60 dB below the tone");
+
+    // Just under 16 kHz: to one place, never the line itself.
+    r.v->setResultForTest (at (2000.0, { { 15600.0, -55.0, 9 } }));
+    CHECK (subline() == "aliasing likely audible: 15.6 kHz, 55 dB below the tone");
+
+    // The fold it names is in the hover, even when louder ones above 16 kHz fill its rows.
+    r.v->setResultForTest (at (2000.0, { { 17000.0, -40.0, 9 }, { 18000.0, -41.0, 11 }, { 19000.0, -42.0, 13 },
+                                         { 20000.0, -43.0, 15 }, { 5100.0, -55.0, 21 } }));
+    const auto crowded = r.v->readoutForTest (HarmonicsView::kAliasCol);
+    CHECK (crowded.joinIntoString ("|").contains ("Loudest below 16 kHz: 5.10 kHz  -55 dB"));
+    r.v->setResultForTest (at (2000.0, { { 17000.0, -40.0, 9 }, { 5100.0, -55.0, 21 } }));
+    CHECK_FALSE (r.v->readoutForTest (HarmonicsView::kAliasCol).joinIntoString ("|").contains ("Loudest below"));
 
     // Blind: no verdict, as before.
     auto blind = at (6700.0, { { 4840.0, -50.0, 57 } });

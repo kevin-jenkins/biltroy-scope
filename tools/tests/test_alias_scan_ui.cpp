@@ -173,7 +173,7 @@ TEST_CASE ("Alias scan in Scope's window: saved with the project, the scan and i
         CAPTURE (i);
         CHECK (v.scanSteps()[i].state == steps[i].state);
         CHECK (v.scanSteps()[i].aliasDb == doctest::Approx (steps[i].aliasDb).epsilon (1e-4));
-        CHECK (v.scanSteps()[i].audibleDb == steps[i].audibleDb);
+        CHECK (v.scanSteps()[i] == steps[i]);   // the audible fold too
     }
     CHECK (std::any_of (steps.begin(), steps.end(), [] (const as::Step& s) { return s.audible(); }));
     CHECK (v.scanVerdict() == "Aliasing starts at 1.0 kHz, audible from 794 Hz");
@@ -394,7 +394,7 @@ TEST_CASE ("Aliasing in Scope's window: a fold likely heard warns in the headlin
     auto t = r.e->headlineText();
     CAPTURE (t.finding);
     CAPTURE (t.subline);
-    CHECK (t.subline == "aliasing likely audible: " + ViewTheme::fmtHz (hz) + ", 55 dB below the tone");
+    CHECK (t.subline == "aliasing likely audible: " + juce::String (hz / 1000.0, 1) + " kHz, 55 dB below the tone");
     CHECK (t.sublineWarn);
     CHECK (r.view().readoutForTest (HarmonicsView::kAliasCol).contains (HarmonicsView::kOversamplingHint));
 
@@ -405,6 +405,29 @@ TEST_CASE ("Aliasing in Scope's window: a fold likely heard warns in the headlin
     for (int i = 0; i < 6; ++i) frameWithFold (q, -70.0);
     t = q.e->headlineText();
     CAPTURE (t.subline);
-    CHECK (t.subline.endsWith ("aliasing may be audible: " + ViewTheme::fmtHz (hz) + ", 70 dB below the tone"));
+    CHECK (t.subline.endsWith ("aliasing may be audible: " + juce::String (hz / 1000.0, 1) + " kHz, 70 dB below the tone"));
     CHECK_FALSE (t.sublineWarn);
+}
+
+TEST_CASE ("Alias scan in Scope's window: a scan saved before audibility was kept loads, and says nothing of it")
+{
+    ScanRig r;
+    juce::ValueTree v ("Harmonics");
+    v.setProperty ("aliasScan", true, nullptr);
+    v.setProperty ("aliasScanLevelDb", -6.0, nullptr);
+    v.setProperty ("aliasScanSteps", "800,801,1,-70,-300;1000,1000,1,-50,-300", nullptr);
+    r.view().loadState (v);
+    REQUIRE (r.view().scanSteps().size() == 2);
+    CHECK (r.view().scanVerdict() == "Aliasing starts at 1.0 kHz");
+    const auto t = r.view().exportTable();
+    REQUIRE (t.columns.size() == 6);
+    for (size_t i = 0; i < 2; ++i)
+    {
+        CHECK_FALSE (std::isfinite (t.columns[4].values[i]));   // never judged: blank, not "not audible"
+        CHECK_FALSE (std::isfinite (t.columns[5].values[i]));
+    }
+    // Saved again, it still has nothing to say of audibility.
+    juce::ValueTree again ("Harmonics");
+    r.view().saveState (again);
+    CHECK_FALSE (again.hasProperty ("aliasScanAudibleDb"));
 }
