@@ -244,8 +244,8 @@ namespace scope::analysis
         enum class Weighting { Phat, Plain };
 
         // Whether |c[0 ..= span]| has a local peak within kNearTie of `peak`
-        // more than a sample from its top at index `top` (a flat top is one
-        // peak). The ends count against their one neighbour: a dry signal at
+        // more than a sample from its top at index `top` (the top's
+        // neighbours are its own shoulders). The ends count against their one neighbour: a dry signal at
         // lag 0 ties with an echo as surely as one inside the range does.
         inline bool nearTieElsewhere (const std::vector<double>& c, int span, int top, double peak)
         {
