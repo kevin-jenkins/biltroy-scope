@@ -129,7 +129,7 @@ jobs:
       - name: sccache statistics
         if: always()
         shell: powershell
-        run: sccache --stop-server
+        run: sccache --stop-server; exit 0   # never fails the run: with no server, compiles fell back uncached
 
   windows-release:
     runs-on: windows-latest

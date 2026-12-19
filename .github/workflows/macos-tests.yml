@@ -80,4 +80,4 @@ jobs:
       # complete for the save.
       - name: sccache statistics
         if: always()
-        run: sccache --stop-server
+        run: sccache --stop-server || true   # never fails the run: with no server, compiles fell back uncached
