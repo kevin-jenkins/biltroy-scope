@@ -17,7 +17,8 @@
     inverted, half a period on; the marked stretch doesn't, so only the
     plugin's delay matches it. A plugin that filters the tone (or its
     sidechain) can hear the turn at each switch, so the Attack/Release curve
-    leaves out the windows over the mark (StepShape::marks, around()).
+    leaves out the windows over the mark and its ringing (StepShape::marks,
+    around()) and draws a straight line across them.
 
     Where it sits, before the rise:
 
@@ -46,6 +47,7 @@ namespace scope::stepmark
     static constexpr int    kBurstPeriods  = 2;      // the tone inverted this many periods
     static constexpr int    kMarginPeriods = 1;      // plain tone matched either side of the burst
     static constexpr double kMinRiseDb     = 15.0;   // the smallest rise marked
+    static constexpr double kRingMs        = 5.0;    // after the burst's last turn, a filter's ringing
 
     // Seconds before the rise.
     inline double margin (double periodS)   { return (kMarginPeriods + 1) * periodS; }

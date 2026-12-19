@@ -597,9 +597,11 @@ TEST_CASE ("Envelope: windows holding a runaway level are left out")
 // Pre's timing mark before each rise (StepMark.h) doesn't show in the curve:
 // a compressor driven by the marked step reads the same gain reduction, bin
 // for bin, as one driven by the same step without it, and the fit times it
-// the same. That holds for a plugin that filters the tone too, which hears
-// the mark's turns at its zero crossings: the curve leaves out the windows
-// over the mark.
+// the same, to within 0.05 dB and 1%. That holds for a plugin that filters
+// the tone too, which hears the mark's turns at its zero crossings: the
+// curve leaves out the windows over the mark and its ringing, and bridges
+// them. A resonance steep enough to ring past kRingMs right by the tone (a
+// +12 dB peak of Q 20 a few percent off it) still shows, up to about 1 dB.
 namespace
 {
 std::vector<float> filtered (std::vector<float> x, scopetest::Biquad f, int order)
@@ -644,6 +646,14 @@ TEST_CASE ("Envelope: the step's timing mark doesn't show in the curve or its ti
           { return scopetest::compressAt (filtered (x, scopetest::Biquad::highPass (sr, 3000.0, 0.707), 2), sr, 1.0); } },
         { "4th-order low-pass at 1.2 kHz into a compressor", [&] (const std::vector<float>& x)
           { return scopetest::compressAt (filtered (x, scopetest::Biquad::lowPass (sr, 1200.0, 0.707), 4), sr, 1.0); } },
+        { "8th-order low-pass at 1.1 kHz into a compressor", [&] (const std::vector<float>& x)
+          { return scopetest::compressAt (filtered (x, scopetest::Biquad::lowPass (sr, 1100.0, 0.707), 8), sr, 1.0); } },
+        { "narrow -24 dB cut at 1.15 kHz into a compressor", [&] (const std::vector<float>& x)
+          { return scopetest::compressAt (filtered (x, scopetest::Biquad::peak (sr, 1150.0, 30.0, -24.0), 2), sr, 1.0); } },
+        { "+12 dB bell (Q 4) at 1.5 kHz into a compressor", [&] (const std::vector<float>& x)
+          { return scopetest::compressAt (filtered (x, scopetest::Biquad::peak (sr, 1500.0, 4.0, 12.0), 2), sr, 1.0); } },
+        { "-12 dB bell (Q 4) at 800 Hz into a compressor", [&] (const std::vector<float>& x)
+          { return scopetest::compressAt (filtered (x, scopetest::Biquad::peak (sr, 800.0, 4.0, -12.0), 2), sr, 1.0); } },
     };
     for (const auto& plugin : plugins)
     {
@@ -656,21 +666,22 @@ TEST_CASE ("Envelope: the step's timing mark doesn't show in the curve or its ti
             if (m.curve.valid[(size_t) b] && p.curve.valid[(size_t) b])
                 worst = std::max (worst, std::abs (m.curve.grDb[(size_t) b] - p.curve.grDb[(size_t) b]));
         }
-        CHECK (worst <= 0.01f);
+        CHECK (worst <= 0.05f);
         REQUIRE (m.fit.steps == 2);
         REQUIRE (p.fit.steps == 2);
         for (int s = 0; s < 2; ++s)
         {
             CHECK (m.fit.step[(size_t) s].reading == p.fit.step[(size_t) s].reading);
-            CHECK (m.fit.step[(size_t) s].ms == doctest::Approx (p.fit.step[(size_t) s].ms).epsilon (0.001));
+            CHECK (m.fit.step[(size_t) s].ms == doctest::Approx (p.fit.step[(size_t) s].ms).epsilon (0.01));
         }
     }
 }
 
-// Over the mark the curve holds the reading before it: a plugin whose
-// gain moved only there (as one filtering the tone hears the mark's turns)
-// reads no gain reduction there, and no bin goes unread.
-TEST_CASE ("Envelope: over the step's mark the curve holds the reading before it")
+// Over the mark the curve draws a line between the clean readings either
+// side: a plugin whose gain moved only there (as one filtering the tone
+// hears the mark's turns) reads no gain reduction there, and no bin goes
+// unread.
+TEST_CASE ("Envelope: over the step's mark the curve bridges the readings either side")
 {
     const double sr = scopetest::kSR;
     const auto marks = scope::StepShape {}.marks();
@@ -681,13 +692,13 @@ TEST_CASE ("Envelope: over the step's mark the curve holds the reading before it
     std::vector<float> post (pre);
     for (size_t i = 0; i < post.size(); ++i)
         if (marks.around ((double) (i % period) / sr)) post[i] *= 0.5f;   // -6 dB, only over the mark
-    for (const bool held : { true, false })
+    for (const bool bridged : { true, false })
     {
-        CAPTURE (held);
+        CAPTURE (bridged);
         scope::EnvelopeEngine e;
         for (int at = 0; at < 3 * (int) sr; at += scopetest::kBlk)
             e.push (pre.data() + at, post.data() + at, scopetest::kBlk, (uint32_t) (at % (int) sr), period, sr, true, win,
-                    held ? marks : scope::StepMarks {});
+                    bridged ? marks : scope::StepMarks {});
         scope::EnvelopeEngine::Curve c;
         e.read (c);
         float most = 0.0f;
@@ -698,7 +709,48 @@ TEST_CASE ("Envelope: over the step's mark the curve holds the reading before it
             if (c.valid[(size_t) b]) most = std::max (most, c.grDb[(size_t) b]);
         }
         CHECK (unread == 0);
-        if (held) CHECK (most < 0.001f);
-        else      CHECK (most > 1.0f);                            // the test is not vacuous
+        if (bridged) CHECK (most < 0.001f);
+        else         CHECK (most > 1.0f);                         // the test is not vacuous
     }
+}
+
+// A short quiet level ends with the plugin still releasing: across the mark
+// the curve follows it, to within what a straight line across about 11 ms
+// of a release misses, instead of holding the reading before it. A release
+// whose knee (the gain reduction reaching none) falls inside those 11 ms
+// is cut by the line, up to about 0.9 dB in a bin.
+TEST_CASE ("Envelope: across the step's mark a release still moving is followed")
+{
+    const double sr = scopetest::kSR;
+    for (double hz : { 500.0, 1000.0 })
+        for (double releaseMs : { 30.0, 100.0 })
+            for (double quiet : { 0.05, 0.08 })
+            {
+                CAPTURE (hz); CAPTURE (releaseMs); CAPTURE (quiet);
+                const double lv[3] = { -10.0, -40.0, -40.0 }, secs[3] = { 0.5, quiet, 0.0 };
+                const auto shape = scope::StepShape::of (lv, secs, hz, sr);
+                const auto marks = shape.marks();
+                REQUIRE (marks.n == 1);
+                const uint32_t period = (uint32_t) std::ceil ((0.5 + quiet) * sr);
+                const int n = 20 * (int) period, win = scope::EnvelopeEngine::windowFor (hz, sr);
+                const auto marked = scopetest::markedSteps (n, sr, { -10.0, -40.0 }, { 0.5, quiet }, hz);
+                const auto plain  = scopetest::withoutMark (marked, sr, hz);
+                auto curve = [&] (const std::vector<float>& pre, const scope::StepMarks& m)
+                {
+                    const auto post = scopetest::dynamicsAt (pre, sr, -30.0, 4.0, 1.0, releaseMs, false);
+                    scope::EnvelopeEngine e;
+                    for (int at = 0; at + scopetest::kBlk <= n; at += scopetest::kBlk)
+                        e.push (pre.data() + at, post.data() + at, scopetest::kBlk, (uint32_t) (at % (int) period), period, sr,
+                                true, win, m);
+                    scope::EnvelopeEngine::Curve c;
+                    e.read (c);
+                    return c;
+                };
+                const auto m = curve (marked, marks), p = curve (plain, scope::StepMarks {});
+                float worst = 0.0f;
+                for (int b = 0; b < m.bins; ++b)
+                    if (m.valid[(size_t) b] && p.valid[(size_t) b])
+                        worst = std::max (worst, std::abs (m.grDb[(size_t) b] - p.grDb[(size_t) b]));
+                CHECK (worst <= 0.25f);
+            }
 }

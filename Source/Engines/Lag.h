@@ -457,7 +457,10 @@ namespace scope::analysis
     // one. A quiet stretch of exact zeros is a gap in Pre's capture, not
     // the step, and makes none. A step whose cycle is within kMaxLagMs gives
     // no answer: its edges repeat within the search, so a delay a cycle out
-    // matches as well as the true one. The answer is the median over the
+    // matches as well as the true one. Post's window holds audio up to a
+    // search older than Pre's, so an edge is timed only a search and a mark
+    // in from Pre's window's start (and a search from its end), where any
+    // rise within reach of it is in Pre's window to be seen. The answer is the median over the
     // first kMaxEdges edges, or -1 with none. `stop` ends the search early
     // (with -1). What's found is the delay at the step's tone: a plugin that
     // shifts the tone's phase reads its phase delay there too.
@@ -590,14 +593,21 @@ namespace scope::analysis
         const int quiet  = std::max (2 * period, (int) std::lround (step::kQuietMs * 1.0e-3 * sampleRate));
         if (period > step::kMaxPeriodMs * 1.0e-3 * sampleRate) return -1;
 
+        // Post holds audio up to a search older than Pre's: an edge is timed
+        // only where a rise a search either side of it (and its mark) would
+        // be in Pre's window, to be seen.
+        const int before = maxLag + period + std::max (quiet, (int) std::lround (stepmark::footprint (1.0 / toneHz) * sampleRate));
+        const int after  = maxLag + 2 * period;
         const auto edges = step::risingEdges (pre, n, quiet, period);
         std::vector<int> found;
         for (size_t k = 0; k < edges.size() && (int) found.size() < step::kMaxEdges; ++k)
         {
             const int e = edges[k];
-            if (e - quiet < 0) continue;
-            // The step's next edge within reach: the delay is only known to a
-            // whole cycle, and a cycle short would read as right as the truth.
+            if (e < before || e + after > n) continue;
+            // The step's last or next edge within reach: the delay is only
+            // known to a whole cycle, and a cycle short would read as right
+            // as the truth.
+            if (k > 0 && e - edges[k - 1] <= maxLag + period) return -1;
             if (k + 1 < edges.size() && edges[k + 1] - e <= maxLag + period) return -1;
             int d = step::markLag (pre, post, n, e, sampleRate / toneHz, sampleRate, maxLag, stop);
             if (d < 0) d = step::edgeLag (pre, post, n, e, quiet, period, maxLag, stop);

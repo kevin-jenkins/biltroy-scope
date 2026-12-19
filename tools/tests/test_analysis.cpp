@@ -914,3 +914,25 @@ TEST_CASE ("Analysis: a rise too small to be an edge carries no mark to match in
         checkStepRun (pre, limitAt (pre, sr, lookahead), sr, lookahead, 1000.0, false);
     }
 }
+
+// Post's window holds audio a search older than Pre's: a rise just before
+// Pre's window is no edge to it, but its mark is in Post's, and once read as
+// the delay less the gap between the rises (480 for 2880). An edge is timed
+// only where any rise within reach is in Pre's window too.
+TEST_CASE ("Analysis: a rise just before Pre's window can't stand in for the edge after it")
+{
+    const double sr = scopetest::kSR;
+    const auto pre = markedSteps ((int) (10.0 * sr), sr, { -60.0, -40.0, -10.0 }, { 3.0, 0.05, 3.0 });
+    const int need = an::requiredLagSamples (sr);
+    const int firstRise = (int) (3.0 * sr), step = (int) (0.005 * sr);
+    for (int latency : { 2401, 2880 })
+        for (const bool linear : { true, false })
+        {
+            CAPTURE (latency); CAPTURE (linear);
+            const auto post = delayed (linear ? pre : compressAt (pre, sr, 0.1), latency);
+            std::map<int, int> seen;
+            for (int start = firstRise - (int) (0.3 * sr); start <= firstRise + (int) (0.1 * sr); start += step)
+                ++seen[an::stepLag (pre.data() + start, post.data() + start, need, sr, 1000.0)];
+            for (auto [e, count] : seen) { CAPTURE (e); CAPTURE (count); CHECK ((e == latency || e == -1)); }
+        }
+}

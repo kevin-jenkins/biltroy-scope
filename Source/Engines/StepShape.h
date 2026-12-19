@@ -35,12 +35,13 @@ struct StepMarks
             if (t >= burst[(size_t) i].begin && t < burst[(size_t) i].end) return true;
         return false;
     }
-    // Inside a burst, or in the period after it, where its last zero
-    // crossing may fall.
+    // Inside a burst, in the period after it, where its last zero crossing
+    // may fall, or in the kRingMs after that, where a filter rings on.
     bool around (double t) const
     {
+        const double after = periodS + stepmark::kRingMs * 1.0e-3;
         for (int i = 0; i < n; ++i)
-            if (t >= burst[(size_t) i].begin && t < burst[(size_t) i].end + periodS) return true;
+            if (t >= burst[(size_t) i].begin && t < burst[(size_t) i].end + after) return true;
         return false;
     }
 };
