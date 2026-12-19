@@ -57,6 +57,11 @@ namespace scope::analysis
     // all there is. A window holding only a pure tone can land half a period
     // off when its inverted peak is the higher one: a tone alone doesn't say
     // which way round the plugin is.
+    // Where neither envelope matches anything, the waveform alone is searched
+    // over the whole range: steady noise (the EQ curve's) has no envelope to
+    // match, and a distortion flattens it further, but by Bussgang's theorem
+    // its waveform still follows Pre's closely. A tone's periods tie in the
+    // plain correlation there, and give no answer.
     //
     // Returns the lag in samples, or -1 when the audio gives no confident
     // answer (too short, too steady, silent, or no convincing match).
@@ -200,6 +205,7 @@ namespace scope::analysis
         {
             double minPeakShare = 0.0;   // its share of the correlation's energy over the search range
             double minMatch     = 0.0;   // it normalised by the two segments' energies
+            bool   unique       = false; // no other local peak may nearly tie with it: no coarse answer to settle a tie
         };
 
         // Spectra of the fine pass's two segments, zero-padded to N so the
@@ -237,7 +243,7 @@ namespace scope::analysis
         // answer, which saw the note's onset. Opposite signs don't tie: on a
         // sine, half a period off matches as well, inverted. -1 if the segments share nothing
         // (silence), the peak sits on an edge of the range other than lag 0,
-        // or it fails `test`.
+        // or it fails `test` (with `unique`, any near tie fails it).
         inline int correlationPeak (const FineSpectra& s, Weighting weighting, PeakTest test)
         {
             const size_t N = s.preRe.size();
@@ -270,14 +276,16 @@ namespace scope::analysis
                 energy += c * c;
                 if (c > peak) { peak = c; peakSigned = xr[(size_t) k]; best = s.hi - k; }
             }
+            const int top = best;
             for (int k = 1; k < s.hi - s.lo && peak > 0.0; ++k)
             {
                 const double c = std::abs (xr[(size_t) k]);
                 const bool localPeak = c >= std::abs (xr[(size_t) k - 1]) && c >= std::abs (xr[(size_t) k + 1]);
                 const int  lag = s.hi - k;
+                const bool tie = localPeak && c >= kNearTie * peak && std::abs (lag - top) > 1;
+                if (tie && test.unique) return -1;
                 const bool samePolarity = (xr[(size_t) k] > 0.0) == (peakSigned > 0.0);   // not a sine's half period
-                if (localPeak && samePolarity && c >= kNearTie * peak
-                    && std::abs (lag - s.coarse) < std::abs (best - s.coarse))
+                if (tie && samePolarity && std::abs (lag - s.coarse) < std::abs (best - s.coarse))
                     best = lag;
             }
             const bool onEdge = best == s.hi || (best == s.lo && s.lo > 0);
@@ -316,6 +324,21 @@ namespace scope::analysis
             const int phat = correlationPeak (spectra, Weighting::Phat, { kPhatMinPeakShare, 0.0 });
             return phat >= 0 ? phat : correlationPeak (spectra, Weighting::Plain, { 0.0, kPlainMinMatch });
         }
+
+        // No coarse answer: neither envelope matches anything (steady noise,
+        // which a distortion flattens further), so the waveform is searched
+        // over the whole range. The PHAT correlation places the peak, which
+        // a distortion's filtering doesn't move; the plain correlation
+        // must have one peak: a tone's periods tie there, and are no answer
+        // (PHAT's equal vote can give a tone a single peak).
+        inline int waveformLag (const float* pre, const float* post, int n, double sampleRate, int B)
+        {
+            const int W  = (int) std::lround (kFineMs * 1.0e-3 * sampleRate);
+            const int hi = std::min (kMaxLagMs * B, n - W);
+            const auto spectra = fineSpectra (pre, post, n, W, 0, hi, 0);
+            if (correlationPeak (spectra, Weighting::Plain, { 0.0, 0.0, true }) < 0) return -1;
+            return correlationPeak (spectra, Weighting::Phat, { kPhatMinPeakShare, 0.0 });
+        }
     }
 
     inline int requiredLagSamples (double sampleRate)
@@ -339,14 +362,18 @@ namespace scope::analysis
         // runs from each, and the waveform decides: the answer that matches
         // Post's waveform better. Where the smoothed envelopes match nothing
         // at all (a fast limiter flattens the energy), the peaks alone answer,
-        // under the sharp-peak test.
+        // under the sharp-peak test; where neither envelope matches, the
+        // waveform alone.
         int smoothedBin = -1, peakBin = -1;
         const auto smoothed = lag::coarseMatch (pre, post, n, B, lag::envelopeSamples (sampleRate), smoothedBin);
         if (smoothed == lag::Coarse::Ambiguous) return -1;
         const bool fallback = smoothed == lag::Coarse::NoMatch;
         const auto peaks = lag::coarseMatch (pre, post, n, B, 0, peakBin, fallback);
         if (fallback)
-            return peaks == lag::Coarse::Found ? lag::fineLag (pre, post, n, sampleRate, peakBin * B, B) : -1;
+        {
+            if (peaks == lag::Coarse::Found) return lag::fineLag (pre, post, n, sampleRate, peakBin * B, B);
+            return peaks == lag::Coarse::NoMatch ? lag::waveformLag (pre, post, n, sampleRate, B) : -1;
+        }
 
         const int fromSmoothed = lag::fineLag (pre, post, n, sampleRate, smoothedBin * B, B);
         if (peaks != lag::Coarse::Found || peakBin == smoothedBin) return fromSmoothed;

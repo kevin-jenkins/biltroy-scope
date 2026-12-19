@@ -6,10 +6,12 @@
 #include "doctest.h"
 #include "helpers.h"
 #include "programme.h"
+#include "distorted_noise.h"
 #include "Engines/LagTracker.h"
 
 #include <atomic>
 #include <chrono>
+#include <string>
 #include <thread>
 #include <vector>
 #include "waits.h"
@@ -235,4 +237,44 @@ TEST_CASE ("LagTracker: a step it can't read keeps the delay music gave it")
         f.t.update (pre.data() + at, post.data() + at, n, scopetest::kSR, f.pos);
     }
     CHECK (f.t.lagSamples() == 64);
+}
+
+TEST_CASE ("Delay estimate: Pre's white noise through a distortion is found at its delay")
+{
+    // The EQ curve's noise has a steady level, and a distortion flattens it
+    // further: the envelopes match nothing, though Post's waveform still
+    // follows Pre's closely. Through Cubase's Distortion, no estimate came.
+    const int n = scope::analysis::requiredLagSamples (scopetest::kSR) + 4800;
+    const auto pre = scopetest::preNoise (n);
+    for (auto d : scopetest::kDistortions)
+        for (int delay : { 0, 64, 11432 })
+        {
+            const std::string distortion = scopetest::name (d);
+            CAPTURE (distortion);
+            CAPTURE (delay);
+            const auto post = scopetest::distorted (pre, d, delay);
+            CHECK (scope::analysis::estimateLag (pre.data(), post.data(), n, scopetest::kSR) == delay);
+        }
+}
+
+TEST_CASE ("LagTracker: a delay locked on before moves to the true one once Pre's noise plays through a distortion")
+{
+    // Through Cubase's Distortion (no latency of its own), the EQ curve's
+    // noise gave no estimate, so a delay of 238 ms found before stayed lined
+    // up and the curve never measured.
+    constexpr int kStale = 11432;
+    Feed f (kStale, 10.0);
+    f.t.setWaitForEstimateForTest (true);
+    f.lockOn();
+    REQUIRE (f.t.lagSamples() == kStale);
+    const auto pre  = scopetest::preNoise ((int) (6.0 * scopetest::kSR));
+    const auto post = scopetest::distorted (pre, scopetest::Distortion::SoftClip, 0);
+    const int n = (int) (scopetest::kSR / 60.0);
+    for (size_t at = 0; at + (size_t) n <= pre.size(); at += (size_t) n)
+    {
+        f.pos += (uint64_t) n;
+        f.t.update (pre.data() + at, post.data() + at, n, scopetest::kSR, f.pos);
+    }
+    CHECK (f.t.locked());
+    CHECK (f.t.lagSamples() == 0);
 }
