@@ -40,7 +40,7 @@ namespace scope
         {
             const double v = 1000.0 * samples / sampleRate;
             if (measured && isLarge (v))
-                return "lined up for " + ms (v) + " of delay, " + Names::kLargeDelayHint;
+                return "lined up for " + ms (v) + ", " + Names::kLargeDelayHint;
             return "lined up for " + juce::String (samples) + " samples (" + ms (v) + ") of plugin delay"
                  + (measured ? "" : ", as last measured");
         }

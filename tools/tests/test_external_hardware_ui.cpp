@@ -130,7 +130,9 @@ TEST_CASE ("External hardware: a hardware loop's delay is found from the audio a
 
     Rig rig (loop.sr);
     HardwareLoop hw { roundTrip (loop.buffer), loop.sr };
-    const auto pre = preNoise (rig.seconds (8.0));
+    // Long enough for the curve to settle after the delay is found: frames
+    // averaged before it was lined up fade from the curve's average.
+    const auto pre = preNoise (rig.seconds (20.0));
     rig.play (pre, hw.render (pre));
 
     // The delay: found from the noise, and the EQ curve lined up with it.
@@ -140,15 +142,15 @@ TEST_CASE ("External hardware: a hardware loop's delay is found from the audio a
     REQUIRE (r.frames > 0);
     CHECK (r.latencySamples + r.alignSamples == hw.delaySamples);
 
-    // The curve: the loop's EQ at every band, within a tenth of a dB where
-    // the EQ curve's average has settled, and trusted (coherent) throughout.
+    // The curve: the loop's EQ at every band, to a twentieth of a dB, and
+    // trusted (coherent) throughout.
     const int N = rig.p.getEqFftSize();
     for (double f : { 50.0, 250.0, 1000.0, 4000.0, 12000.0, 18000.0 })
     {
         const auto k = (size_t) std::lround (f * N / loop.sr);
         CAPTURE (f);
-        CHECK (std::abs (r.magDb[k] - hw.magDb (f)) < 0.15);
-        CHECK (r.coh[k] > 0.99f);
+        CHECK (std::abs (r.magDb[k] - hw.magDb (f)) < 0.05);
+        CHECK (r.coh[k] > 0.999f);
     }
 
     // Every loop here is a large delay: the status line says it is expected.
@@ -186,7 +188,7 @@ TEST_CASE ("External hardware: a large delay's hint shows in the status line, a 
     }
     SUBCASE ("a tab that lines Pre up")
     {
-        CHECK (noteFor (large, E::TabTransfer) == "lined up for 12.3 ms of delay, " + juce::String (Names::kLargeDelayHint));
+        CHECK (noteFor (large, E::TabTransfer) == "lined up for 12.3 ms, " + juce::String (Names::kLargeDelayHint));
         CHECK (noteFor (small, E::TabTransfer) == "lined up for 208 samples (4.3 ms) of plugin delay");
     }
 }
