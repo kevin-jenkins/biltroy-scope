@@ -9,6 +9,7 @@
 #include "helpers.h"
 #include "Post/PostProcessor.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <random>
@@ -399,4 +400,169 @@ TEST_CASE ("Aliasing: a low tone at a high rate still reads its folds")
         CHECK_FALSE (r.aliasBlind);
         CHECK (r.aliasDb() == doctest::Approx (c.truth).epsilon (0.03));
     }
+}
+
+//==============================================================================
+// Whether aliasing may be heard: the loudest fold below 16 kHz, in dB under
+// the tone, not the total.
+namespace
+{
+struct Fold { double hz, db; };
+
+// A reading of a 0.5 tone at `toneHz` holding `folds` (any order), kept as
+// measureAliasing keeps what it reads.
+an::Harmonics withFolds (std::vector<Fold> folds, double toneHz = 1000.0)
+{
+    an::Harmonics r;
+    r.amp[0] = 0.5;
+    r.aliasRead = true;
+    r.toneHz = toneHz;
+    std::sort (folds.begin(), folds.end(), [] (const Fold& a, const Fold& b) { return a.db > b.db; });
+    std::vector<an::Harmonics::Alias> found;
+    for (const auto& f : folds) found.push_back ({ f.hz, 0.5 * std::pow (10.0, f.db / 20.0), 0 });
+    an::keepFolds (r, found);
+    return r;
+}
+
+an::AliasAudibility levelOf (std::vector<Fold> folds) { return withFolds (std::move (folds)).audibility().level; }
+} // namespace
+
+TEST_CASE ("Aliasing audibility: -75 dB and -60 dB under the tone are the edges, and 16 kHz is above hearing")
+{
+    using L = an::AliasAudibility;
+    CHECK (an::kAudibleAliasHz == 16000.0);
+    CHECK (an::kAliasMayBeAudibleDb == -75.0);
+    CHECK (an::kAliasLikelyAudibleDb == -60.0);
+    CHECK (levelOf ({ { 5000.0, -75.01 } }) == L::Inaudible);
+    CHECK (levelOf ({ { 5000.0, -75.0 } })  == L::MayBeAudible);
+    CHECK (levelOf ({ { 5000.0, -74.99 } }) == L::MayBeAudible);
+    CHECK (levelOf ({ { 5000.0, -60.01 } }) == L::MayBeAudible);
+    CHECK (levelOf ({ { 5000.0, -60.0 } })  == L::MayBeAudible);
+    CHECK (levelOf ({ { 5000.0, -59.99 } }) == L::LikelyAudible);
+    // At 16 kHz exactly the fold is not below it; just under, it is.
+    CHECK (levelOf ({ { 16000.0, -40.0 } }) == L::AboveHearing);
+    CHECK (levelOf ({ { 16000.01, -40.0 } }) == L::AboveHearing);
+    CHECK (levelOf ({ { 15999.99, -40.0 } }) == L::LikelyAudible);
+    CHECK (withFolds ({ { 5000.0, -75.0 } }).audibility().warns());
+    CHECK_FALSE (withFolds ({ { 5000.0, -75.01 } }).audibility().warns());
+}
+
+TEST_CASE ("Aliasing audibility: the loudest fold below 16 kHz decides, below the note or not, whatever the total")
+{
+    // The 6.7 kHz overdrive: most of the total at 21.4 kHz, a fold at 4.84 kHz
+    // from H57 (below the note) and one at 8.46 kHz from H59.
+    const auto r = withFolds ({ { 21400.0, -47.5 }, { 4840.0, -61.0 }, { 8460.0, -64.0 } }, 6700.0);
+    const auto v = r.audibility();
+    CHECK (v.level == an::AliasAudibility::MayBeAudible);
+    CHECK (v.hz == 4840.0);
+    CHECK (v.dbUnderTone == doctest::Approx (-61.0));
+    CHECK (v.belowNote);
+    // The 8.46 kHz one alone: above the note.
+    const auto above = withFolds ({ { 21400.0, -47.5 }, { 8460.0, -64.0 } }, 6700.0).audibility();
+    CHECK (above.hz == 8460.0);
+    CHECK_FALSE (above.belowNote);
+    // The 2 kHz overdrive: every fold above 17 kHz, -46 dB in all.
+    const auto high = withFolds ({ { 17200.0, -48.0 }, { 19300.0, -51.0 }, { 23100.0, -55.0 } }, 2000.0);
+    CHECK (high.aliasDb() > -47.0);
+    CHECK (high.audibility().level == an::AliasAudibility::AboveHearing);
+    CHECK_FALSE (high.audibility().warns());
+    // Folds below 16 kHz, all quieter than -75 dB: read, none audible.
+    CHECK (levelOf ({ { 20000.0, -40.0 }, { 3000.0, -90.0 } }) == an::AliasAudibility::Inaudible);
+}
+
+TEST_CASE ("Aliasing audibility: no folds, a blind reading or none read gives no verdict")
+{
+    using L = an::AliasAudibility;
+    CHECK (levelOf ({}) == L::None);
+    auto blind = withFolds ({ { 5000.0, -40.0 } });
+    blind.aliasBlind = true;
+    CHECK (blind.audibility().level == L::None);
+    auto unread = withFolds ({ { 5000.0, -40.0 } });
+    unread.aliasRead = false;
+    CHECK (unread.audibility().level == L::None);
+    CHECK (an::Harmonics().audibility().level == L::None);
+}
+
+TEST_CASE ("Aliasing audibility: a fold quieter than the loudest 16 still decides when it's the loudest below 16 kHz")
+{
+    std::vector<Fold> folds;
+    for (int i = 0; i < 17; ++i) folds.push_back ({ 16500.0 + 400.0 * i, -40.0 - i });
+    folds.push_back ({ 5000.0, -70.0 });   // 18th by level
+    const auto r = withFolds (folds);
+    REQUIRE (r.numAlias == an::Harmonics::kMaxAlias);
+    CHECK (r.numAliasAll == 18);
+    for (int i = 0; i < r.numAlias; ++i) CHECK (r.alias[i].hz >= an::kAudibleAliasHz);
+    const auto v = r.audibility();
+    CHECK (v.level == an::AliasAudibility::MayBeAudible);
+    CHECK (v.hz == 5000.0);
+    CHECK (v.dbUnderTone == doctest::Approx (-70.0));
+}
+
+TEST_CASE ("Aliasing audibility: a fold the tone alone already has doesn't count against the plugin")
+{
+    const auto post = withFolds ({ { 20000.0, -40.0 }, { 5000.0, -62.0 }, { 9000.0, -70.0 } });
+    // The tone has the 5 kHz fold within 3 dB: the next one below 16 kHz decides.
+    const auto tone = withFolds ({ { 5000.0, -64.9 } });
+    auto v = post.audibility (&tone);
+    CHECK (v.hz == 9000.0);
+    CHECK (v.level == an::AliasAudibility::MayBeAudible);
+    // Over 3 dB quieter in the tone: the plugin's after all.
+    const auto quieter = withFolds ({ { 5000.0, -65.1 } });
+    CHECK (post.audibility (&quieter).hz == 5000.0);
+    // The tone has both: nothing below 16 kHz counts, so it's above hearing.
+    const auto both = withFolds ({ { 5000.0, -62.0 }, { 9000.0, -70.0 } });
+    CHECK (post.audibility (&both).level == an::AliasAudibility::AboveHearing);
+    // A tone reading that's blind says nothing about its folds.
+    auto blind = both;
+    blind.aliasBlind = true;
+    CHECK (post.audibility (&blind).hz == 5000.0);
+}
+
+TEST_CASE ("Aliasing audibility: read from a frame, a fold ranked 18th by level is the one found below 16 kHz")
+{
+    const double sr = scopetest::kSR, nyq = 0.5 * sr;
+    const int n = an::harmonicsFftSize (sr, 1234.0);
+    const double f0 = an::coherentToneHz (1234.0, sr, n), binW = sr / n;
+    const long k0 = std::lround (f0 / binW);
+    constexpr long kApart = 30;   // bins: clear of every harmonic and of each other
+    auto clear = [&] (long k)
+    {
+        for (long m = 1; m * f0 < nyq; ++m) if (std::abs (k - m * k0) <= kApart) return false;
+        return k > kApart && k < n / 2 - kApart;
+    };
+    // Folds of the tone's harmonics: 17 over 16 kHz, louder, and one under it.
+    std::vector<std::pair<long, double>> folds;
+    long quiet = -1;
+    for (long h = (long) std::floor (nyq / f0) + 1; h < 500 && (folds.size() < 17 || quiet < 0); ++h)
+    {
+        long k = (h * k0) % n;
+        if (k > n / 2) k = n - k;
+        bool apart = clear (k);
+        for (const auto& f : folds) apart = apart && std::abs (k - f.first) > kApart;
+        if (quiet >= 0) apart = apart && std::abs (k - quiet) > kApart;
+        if (! apart) continue;
+        if (k * binW > 16500.0 && folds.size() < 17) folds.push_back ({ k, -40.0 - (double) folds.size() });
+        else if (k * binW > 2000.0 && k * binW < 15000.0 && quiet < 0) quiet = k;
+    }
+    REQUIRE (folds.size() == 17);
+    REQUIRE (quiet > 0);
+    folds.push_back ({ quiet, -66.0 });
+    std::vector<double> frame ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        double x = 0.5 * std::sin (2.0 * kPi * f0 * i / sr);
+        for (const auto& [k, db] : folds) x += 0.5 * std::pow (10.0, db / 20.0) * std::sin (2.0 * kPi * (double) k * i / n);
+        frame[(size_t) i] = x;
+    }
+    std::vector<double> spec;
+    an::amplitudeSpectrum (frame.data(), n, spec);
+    const auto r = an::measureHarmonics (spec, n, sr, f0);
+    REQUIRE_FALSE (r.aliasBlind);
+    REQUIRE (r.numAliasAll == 18);
+    for (int i = 0; i < r.numAlias; ++i) CHECK (r.alias[i].hz > an::kAudibleAliasHz);
+    const auto v = r.audibility();
+    CHECK (v.level == an::AliasAudibility::MayBeAudible);
+    CHECK (v.hz == doctest::Approx (quiet * binW));
+    CHECK (v.dbUnderTone == doctest::Approx (-66.0).epsilon (0.01));
+    CHECK_FALSE (v.belowNote);
 }

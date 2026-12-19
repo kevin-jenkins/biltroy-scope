@@ -2,4 +2,5 @@
 
 **Download:** [biltroyaudio.com/scope](https://biltroyaudio.com/scope). The files below are a mirror of the same downloads.
 
+- **Harmonics says whether aliasing may be audible.** The total alone misleads: folds above 16 kHz are past most people's hearing, while one in the audio band is inharmonic and can sound like grit or an out-of-tune ring. The headline now judges by the loudest fold below 16 kHz: quieter than 75 dB under the tone it reads `above hearing` or `no audible aliasing`; from 75 to 60 dB under, `aliasing may be audible`, with the fold's frequency and level; louder, `aliasing likely audible`, highlighted. It says `below the note` when the fold lands under the tone itself, and the Alias column's hover then suggests the plugin's oversampling. The aliasing scan adds where aliasing becomes audible (`audible from 4 kHz`), saved with the project and in Export CSV.
 - **Fixed: GarageBand asked to lower its security settings before it would load Scope.** Scope now runs inside GarageBand's sandbox as it is, and the two Scopes still find each other. GarageBand keeps its own Scope preferences (palette, defaults, update check), apart from your other hosts.

@@ -450,3 +450,110 @@ TEST_CASE ("Alias scan: a plugin's latency, or an echo of the last step, doesn't
     const auto clean = as::verdictOf (scanStream ([] (double x) { return 0.7 * x; }, sr, 14400, 0.5));
     CHECK (clean.onset == -1);
 }
+
+TEST_CASE ("Alias scan: audible from the first read step whose loudest fold below 16 kHz reaches -75 dB, past a gap")
+{
+    using S = as::StepState;
+    auto step = [] (double hz, S st, double aliasDb, double audibleDb)
+    {
+        as::Step s; s.hz = hz; s.playedHz = hz; s.state = st; s.aliasDb = aliasDb;
+        s.audibleDb = audibleDb; s.audibleRead = true; return s;
+    };
+    // Quieter than -75 dB, then a step that couldn't be read, then -75 dB: audible from there.
+    std::vector<as::Step> steps { step (500, S::Read, -90, -75.01), step (630, S::Blind, -300, -300),
+                                  step (800, S::Read, -70, -75.0), step (1000, S::Read, -50, -55) };
+    auto v = as::verdictOf (steps);
+    CHECK (v.audibleFrom == 2);
+    CHECK (v.text == "Aliasing starts at 1.0 kHz");
+    CHECK (v.audible == "audible from 800 Hz");
+    CHECK (v.said() == "Aliasing starts at 1.0 kHz, audible from 800 Hz");
+    // A step not read, or never judged (saved before it was kept), says nothing.
+    auto unread = step (500, S::NoTone, -300, -40);
+    CHECK_FALSE (unread.audible());
+    auto unjudged = step (500, S::Read, -90, -40);
+    unjudged.audibleRead = false;
+    CHECK_FALSE (unjudged.audible());
+    // No step reaches it: not said.
+    steps = { step (500, S::Read, -90, -80), step (630, S::Read, -50, -300) };
+    v = as::verdictOf (steps);
+    CHECK (v.audibleFrom == -1);
+    CHECK (v.said() == "Aliasing starts at 630 Hz");
+    // Audible, though the total never reaches the line.
+    steps = { step (500, S::Read, -90, -80), step (630, S::Read, -65, -70) };
+    CHECK (as::verdictOf (steps).said() == "No aliasing over the line up to 630 Hz, audible from 630 Hz");
+    // Unfinished, with no onset: nothing said yet, audibility included.
+    steps = { step (500, S::Read, -90, -70), step (630, S::Pending, -300, -300) };
+    CHECK (as::verdictOf (steps).said().isEmpty());
+}
+
+TEST_CASE ("Alias scan: a step's audible fold is the engine's, less the tone's own")
+{
+    scope::HarmonicsEngine::Result r;
+    r.frames = r.preFrames = as::kStepFrames;
+    r.toneHz = 1000.0;
+    for (auto* h : { &r.pre, &r.post })
+    {
+        h->amp[0] = 0.5;
+        h->floorDb = -150.0;
+        h->aliasRead = true;
+        h->toneHz = 1000.0;
+    }
+    auto fold = [] (double hz, double db) { return an::Harmonics::Alias { hz, 0.5 * std::pow (10.0, db / 20.0), 0 }; };
+    an::keepFolds (r.post, { fold (20000.0, -45.0), fold (5000.0, -62.0), fold (9000.0, -70.0) });
+    auto s = as::readStep (1000.0, r);
+    CHECK (s.audibleRead);
+    CHECK (s.audibleDb == doctest::Approx (-62.0));
+    CHECK (s.audible());
+    an::keepFolds (r.pre, { fold (5000.0, -63.0) });
+    CHECK (as::readStep (1000.0, r).audibleDb == doctest::Approx (-70.0));
+    an::keepFolds (r.post, { fold (20000.0, -45.0) });
+    s = as::readStep (1000.0, r);
+    CHECK (s.audibleDb == -300.0);
+    CHECK_FALSE (s.audible());
+}
+
+TEST_CASE ("Alias scan: the audible folds are saved beside the steps, so the steps still load where they're unknown")
+{
+    as::Step s; s.hz = 800.0; s.playedHz = 801.0; s.state = as::StepState::Read; s.aliasDb = -70.0;
+    s.audibleDb = an::kAliasMayBeAudibleDb; s.audibleRead = true;
+    auto t = s; t.hz = 1000.0; t.audibleDb = an::kAliasMayBeAudibleDb - 0.0004;
+    const std::vector<as::Step> steps { s, t };
+    // The steps keep their five fields: a version from before reads them as it always did.
+    const auto saved = as::toString (steps);
+    for (const auto& part : juce::StringArray::fromTokens (saved, ";", ""))
+        CHECK (juce::StringArray::fromTokens (part, ",", "").size() == 5);
+    auto back = as::fromString (saved);
+    REQUIRE (back.size() == 2);
+    CHECK_FALSE (back[0].audibleRead);
+    as::applyAudible (back, as::audibleToString (steps));
+    CHECK (back[0] == s);
+    CHECK (back[1] == t);
+    CHECK (back[0].audible());
+    CHECK_FALSE (back[1].audible());
+    // A scan saved before: no audible folds, and nothing said of audibility.
+    auto old = as::fromString ("800,801,1,-70,-300;1000,1000,1,-50,-300");
+    as::applyAudible (old, {});
+    REQUIRE (old.size() == 2);
+    CHECK_FALSE (old[0].audibleRead);
+    CHECK (as::verdictOf (old).said() == "Aliasing starts at 1.0 kHz");
+    // Malformed, or one per step not given: none judged.
+    for (const char* bad : { "-60", "-60;nan", "-60;x", "-60;-70;-80", ";" })
+    {
+        CAPTURE (bad);
+        auto b = as::fromString (saved);
+        as::applyAudible (b, bad);
+        CHECK_FALSE (b[0].audibleRead);
+        CHECK_FALSE (b[1].audibleRead);
+    }
+    // A step not judged (n/a, no tone, not reached) saves as such beside those that were.
+    auto mixed = steps;
+    mixed[1].audibleRead = false;
+    mixed[1].audibleDb = -300.0;
+    auto m = as::fromString (as::toString (mixed));
+    as::applyAudible (m, as::audibleToString (mixed));
+    CHECK (m[0] == mixed[0]);
+    CHECK (m[1] == mixed[1]);
+    // None judged: nothing saved.
+    for (auto& st : mixed) st.audibleRead = false;
+    CHECK (as::audibleToString (mixed).isEmpty());
+}

@@ -306,6 +306,44 @@ namespace scope::analysis
         return std::sqrt (p / blackmanHarris7Enbw());
     }
 
+    // Whether aliasing may be heard, judged by the loudest fold below
+    // kAudibleAliasHz, in dB under the tone, not by the total: folds up
+    // there are past most listeners' hearing, while one in the band is
+    // inharmonic, heard as grit or an out-of-tune ring.
+    inline constexpr double kAudibleAliasHz       = 16000.0;   // a fold below this may be heard
+    inline constexpr double kAliasMayBeAudibleDb  = -75.0;     // a fold this far under the tone, or louder, may be
+    inline constexpr double kAliasLikelyAudibleDb = -60.0;     // and one louder than this likely is
+    inline constexpr double kAliasOverToneDb      = 3.0;       // the plugin's when this far over the tone's own
+    // Folds kept on one side are two lobes (tens of Hz) apart, and a fold
+    // lands on the same bin on both sides: one this near is the same.
+    inline constexpr double kSameFoldHz           = 0.5;
+
+    enum class AliasAudibility
+    {
+        None,            // no fold, not read, or blind: no verdict
+        AboveHearing,    // every fold that counts is at kAudibleAliasHz or over
+        Inaudible,       // the loudest below it is quieter than kAliasMayBeAudibleDb
+        MayBeAudible,    // kAliasMayBeAudibleDb to kAliasLikelyAudibleDb
+        LikelyAudible    // louder than kAliasLikelyAudibleDb
+    };
+
+    // The verdict, and the fold it rests on (when one below kAudibleAliasHz counts).
+    struct AudibleAlias
+    {
+        AliasAudibility level = AliasAudibility::None;
+        double hz = 0.0;              // where the loudest fold below kAudibleAliasHz lands
+        double dbUnderTone = -300.0;  // its level re the tone
+        bool   belowNote = false;     // it lands below the tone itself
+        bool warns() const { return level == AliasAudibility::MayBeAudible || level == AliasAudibility::LikelyAudible; }
+    };
+
+    inline AliasAudibility audibilityOf (double dbUnderTone)
+    {
+        if (dbUnderTone > kAliasLikelyAudibleDb) return AliasAudibility::LikelyAudible;
+        if (dbUnderTone >= kAliasMayBeAudibleDb) return AliasAudibility::MayBeAudible;
+        return AliasAudibility::Inaudible;
+    }
+
     struct Harmonics
     {
         static constexpr int kNum = 8;            // H1..H8
@@ -329,13 +367,74 @@ namespace scope::analysis
         double aliasAmp = 0.0;                    // root-sum-square of every fold kept
         bool   aliasRead = false;                 // read (there was a fundamental)
         bool   aliasBlind = false;                // most of the strongest folds land on harmonics: can't be told
+        // The loudest kMaxAlias folds below kAudibleAliasHz, loudest first,
+        // taken from every fold kept: one quieter than alias[]'s last can
+        // still be the loudest down there.
+        Alias  audible[kMaxAlias] {};
+        int    numAudible = 0;
+        double toneHz = 0.0;                      // the tone the folds were read against
+
         // The alias peaks' total relative to the fundamental, in dB; -inf-like
         // (-300) when none was found.
         double aliasDb() const
         {
             return (amp[0] > 0.0 && aliasAmp > 0.0) ? 20.0 * std::log10 (aliasAmp / amp[0]) : -300.0;
         }
+        double dbUnderTone (const Alias& a) const
+        {
+            return (amp[0] > 0.0 && a.amp > 0.0) ? 20.0 * std::log10 (a.amp / amp[0]) : -300.0;
+        }
+
+        // Whether this side has a fold at `hz` below the kAudibleAliasHz line
+        // at least `db` re its tone.
+        bool hasAudibleFold (double hz, double db) const
+        {
+            if (! aliasRead || aliasBlind) return false;
+            for (int i = 0; i < numAudible; ++i)
+                if (std::abs (audible[i].hz - hz) <= kSameFoldHz && dbUnderTone (audible[i]) >= db) return true;
+            return false;
+        }
+
+        // Whether the aliasing may be heard. With `toneAlone` (the same
+        // tone read before the plugin), a fold it already has within
+        // kAliasOverToneDb doesn't count against the plugin.
+        AudibleAlias audibility (const Harmonics* toneAlone = nullptr) const
+        {
+            AudibleAlias v;
+            if (! aliasRead || aliasBlind || amp[0] <= 0.0 || numAlias == 0) return v;
+            v.level = AliasAudibility::AboveHearing;
+            for (int i = 0; i < numAudible; ++i)
+            {
+                const auto& a = audible[i];
+                const double db = dbUnderTone (a);
+                if (toneAlone != nullptr && toneAlone->hasAudibleFold (a.hz, db - kAliasOverToneDb)) continue;
+                v.level = audibilityOf (db);
+                v.hz = a.hz;
+                v.dbUnderTone = db;
+                v.belowNote = a.hz < toneHz;
+                break;
+            }
+            return v;
+        }
     };
+
+    // Keeps the folds read (`found`, loudest first): the total over every
+    // one, the loudest kMaxAlias, and the loudest kMaxAlias below
+    // kAudibleAliasHz.
+    inline void keepFolds (Harmonics& r, const std::vector<Harmonics::Alias>& found)
+    {
+        double sumSq = 0.0;
+        r.numAudible = 0;
+        for (const auto& al : found)
+        {
+            sumSq += al.amp * al.amp;
+            if (al.hz < kAudibleAliasHz && r.numAudible < Harmonics::kMaxAlias) r.audible[r.numAudible++] = al;
+        }
+        r.aliasAmp = std::sqrt (sumSq);
+        r.numAliasAll = (int) found.size();
+        r.numAlias = (int) std::min<size_t> (found.size(), Harmonics::kMaxAlias);
+        for (int i = 0; i < r.numAlias; ++i) r.alias[i] = found[(size_t) i];
+    }
 
     // Where harmonic k of f0 lands at `sampleRate`: above Nyquist it folds
     // back about it (and about 0), as a sampled signal makes it.
@@ -384,6 +483,7 @@ namespace scope::analysis
         const long k0 = std::lround (f0 / binW);
         if (k0 <= 0) return;
         r.aliasRead = true;
+        r.toneHz = f0;
 
         // Within kClear of a harmonic below Nyquist (the tone's included) or
         // of DC: that lobe would be read as the fold.
@@ -447,7 +547,6 @@ namespace scope::analysis
         std::sort (heard.begin(), heard.end(), [] (const auto& x, const auto& y) { return x.second.amp > y.second.amp; });
         std::vector<Harmonics::Alias> found;
         std::vector<long> kept;
-        double sumSq = 0.0;
         for (const auto& [k, al] : heard)
         {
             bool beside = false;
@@ -457,14 +556,10 @@ namespace scope::analysis
             for (long t : kept) beside = beside || std::abs (k - t) <= kClear;
             if (beside) continue;
             kept.push_back (k);
-            sumSq += al.amp * al.amp;
             found.push_back (al);
         }
         r.aliasBlind = visited == 0 || lowHidden || 2 * firstHidden > std::min (visited, kFirstFolds);
-        r.aliasAmp = std::sqrt (sumSq);
-        r.numAliasAll = (int) found.size();
-        r.numAlias = (int) std::min<size_t> (found.size(), Harmonics::kMaxAlias);
-        for (int i = 0; i < r.numAlias; ++i) r.alias[i] = found[(size_t) i];
+        keepFolds (r, found);
     }
 
     // The median bin level from half the fundamental to past H8, clear of

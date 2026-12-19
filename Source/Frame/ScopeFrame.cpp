@@ -681,7 +681,7 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
     f.isTest       = m_content.activeTab() >= kFirstMeasTab;
     f.tabQuestion  = PostTabs::tabQuestion (m_content.activeTab());
     const auto& s  = m_content.summary();
-    f.verdict      = { s.text, s.heroLabel, s.heroValue, s.heroUnit };
+    f.verdict      = { s.text, s.heroLabel, s.heroValue, s.heroUnit, s.warn };
     f.delayNote    = m_content.delayNote();
     return text::headline (f);
 }
@@ -724,7 +724,8 @@ void ScopeFrame::paintHeadline (juce::Graphics& g, const HeadlineText& t)
     g.drawFittedText (t.finding, L.finding, juce::Justification::centredLeft, 1, 0.8f);
 
     g.setFont (font (tk::font::subline));
-    g.setColour (colour (tk::colour::text::secondary));
+    // Worth acting on: bright, as the plots' warn colour, never amber (amber means the audio is replaced).
+    g.setColour (colour (t.sublineWarn ? tk::colour::text::primary : tk::colour::text::secondary));
     g.drawText (t.subline, L.subline, juce::Justification::centredLeft, true);
 
     if (t.heroValue.isNotEmpty())
