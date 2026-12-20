@@ -47,6 +47,7 @@ void SpectrumView::reset()
     m_curves.seed (m_rawPre, m_rawPost, m_rawPreRef);
     m_toneEdge = {};
     m_toneBands = {};
+    m_toneVerdict = {};
     ++m_resetGen;   // the change pill's held sides start over
 
     // Re-arm the fluctuation markers' warmup (mirrors the silence-reset path).
@@ -207,6 +208,7 @@ void SpectrumView::readToneBands()
     m_toneBands = scope::analysis::toneBands (m_curves.avgPre.data(), m_curves.avgPost.data(),
                                               m_hasPreRef ? m_curves.avgPreRef.data() : nullptr,
                                               PostProcessor::kNumSpecBins, sr / PostProcessor::kFftSize, &m_toneEdge);
+    m_toneVerdict = scope::ToneVerdict::next (m_toneVerdict, m_toneBands);
 }
 
 // Spaced on screen, as the plot places the bins now.
@@ -717,18 +719,20 @@ ViewTheme::Summary SpectrumView::summary() const
 
     const auto& bands = m_toneBands;
     juce::StringArray parts, added, quiet;
-    float biggest = 0.0f;
     bool  anyValid = false;
-    for (const auto& b : bands)
+    for (size_t i = 0; i < bands.size(); ++i)
     {
+        const auto& b = bands[i];
         if (b.contentAdded) { added.add (b.name); continue; }
         if (b.tooQuiet)     { quiet.add (b.name); continue; }
         if (! b.valid) continue;
         anyValid = true;
-        if (std::abs (b.changeDb) >= 1.0f)
+        if (m_toneVerdict.side[i] != 0)
             parts.add (juce::String (b.name) + " " + ViewTheme::fmtDb (b.changeDb));
-        if (std::abs (b.changeDb) > std::abs (biggest)) biggest = b.changeDb;
     }
+    // The band changed most, as held.
+    const int big = m_toneVerdict.biggest;
+    const float biggest = big >= 0 && scope::ToneVerdict::comparable (bands[(size_t) big]) ? bands[(size_t) big].changeDb : 0.0f;
 
     // Bands where Pre had (next to) nothing in this channel: the plugin
     // created the content, so there is no tone to compare.

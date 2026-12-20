@@ -262,6 +262,7 @@ void HarmonicsView::setToneActive (bool active)
         m_toneActive      = true;
         m_harmonicsPaused = false;
         m_res             = {};
+        m_verdict         = {};   // a new tone, maybe a new plugin: no verdict carried over
         m_lastGen         = 0xffffffffu;
         if (m_scanMode) m_scan.start (m_toneLevelDb, m_clock());   // a scan starts from its first step
     }
@@ -325,6 +326,7 @@ void HarmonicsView::update()
         m_lastGen = gen;
         m_lastThdnGen = tgen;
         m_proc.getHarmonics (m_res);
+        judge();
         // A step is read from the average of its own tone only (Scan::offer).
         if (m_scan.running() && m_scan.offer (m_res, m_clock()))
         {
@@ -345,6 +347,7 @@ void HarmonicsView::update()
         // The worker published THD+N for frames the last read didn't have.
         m_lastThdnGen = tgen;
         m_proc.getHarmonicsThdn (m_res);
+        judge();
     }
 }
 
@@ -530,17 +533,40 @@ scope::analysis::AudibleAlias HarmonicsView::audibleAlias() const
     return m_res.post.audibility (preRead() ? &m_res.pre : nullptr);
 }
 
+// The headline's verdicts, from this reading and the last shown.
+void HarmonicsView::judge()
+{
+    if (! postRead()) return;
+    if (m_res.frames < m_verdictFrames) m_verdict = {};   // a new average: no verdict carried over
+    m_verdictFrames = m_res.frames;
+    scope::HarmonicsVerdict::Reading r;
+    for (int h = 0; h < kNumH; ++h) r.amp[(size_t) h] = m_res.post.amp[h];
+    r.thdPostPct = thdPost();
+    r.addedPct   = thdPost() - (preRead() ? thdPre() : 0.0f);
+    r.alias      = audibleAlias();
+    const auto hero = heroThd (thdPost());
+    r.heroPct    = hero.unit == "%" ? hero.value.getFloatValue() : 0.0f;
+    m_verdict = scope::HarmonicsVerdict::next (m_verdict, r);
+}
+
+scope::analysis::AudibleAlias HarmonicsView::shownAlias() const
+{
+    auto v = audibleAlias();
+    if (m_verdict.primed) v.level = m_verdict.alias;
+    return v;
+}
+
 // The aliasing for the headline: a warning, with the fold it rests on,
 // whenever one below the audible line is loud enough; otherwise, when the
 // plugin aliases at all, that it is above hearing or not audible.
 juce::String HarmonicsView::aliasVerdictText() const
 {
     using scope::analysis::AliasAudibility;
-    const auto v = audibleAlias();
-    if (v.warns())
+    const auto v = shownAlias();
+    if (v.warns())   // the words as held, the number as the engine reads it
         return juce::String (v.level == AliasAudibility::LikelyAudible ? "aliasing likely audible: " : "aliasing may be audible: ")
              + foldHzText (v.hz) + (v.belowNote ? ", below the note" : "")
-             + ", " + juce::String (dbBelowText (v)) + " dB below the tone";
+             + ", " + juce::String (dbBelowText (audibleAlias())) + " dB below the tone";
     if (! aliases()) return {};
     if (v.level == AliasAudibility::AboveHearing)
         return "aliasing " + juce::String (juce::roundToInt (m_res.post.aliasDb())) + " dB, above hearing";
@@ -945,35 +971,30 @@ ViewTheme::Summary HarmonicsView::summary() const
         return ViewTheme::Summary { "Can't measure  -  the tone isn't coming through your plugin clearly" }
             .about (help::Topic::harmonicsNoTone).then (help::next::kCheckPasses);
 
-    const float added = thdPost() - (preRead() ? thdPre() : 0.0f);
     const auto hero = heroThd (thdPost());
     // Aliasing the plugin made, after the verdict on its harmonics: whether
     // it may be heard. Likely heard warns.
     const juce::String aliasNote = aliasVerdictText();
     const juce::String aliasing = aliasNote.isNotEmpty() ? "  -  " + aliasNote : juce::String();
-    const bool warn = audibleAlias().level == scope::analysis::AliasAudibility::LikelyAudible;
+    const bool warn = shownAlias().level == scope::analysis::AliasAudibility::LikelyAudible;
     const juce::String next = warn ? juce::String (help::next::kTryOversampling) : juce::String();
-    if (thdPost() < 0.01f || added < 0.005f)
+    if (! m_verdict.distorts)
         return ViewTheme::Summary { aliasNote.isNotEmpty()   ? "No harmonics added in band, but it aliases" + aliasing
                                   : m_res.post.aliasBlind    ? "No harmonics added in band  -  " + blindAdvice()
                                                              : juce::String ("Clean  -  no measurable harmonics added"),
                                     warn, "Distortion", hero.value, hero.unit }
             .about (aliasNote.isNotEmpty() ? help::Topic::harmonicsAliasing : help::Topic::harmonicsClean).then (next);
 
-    int dom = 1;                                 // loudest of H2..H8 at the output
-    for (int h = 2; h < kNumH; ++h)
-        if (m_res.post.amp[(size_t) h] > m_res.post.amp[(size_t) dom]) dom = h;
-    const int n = dom + 1;
+    const int n = m_verdict.leadHarmonic();     // loudest of H2..H8 at the output, held
     const juce::String which = n == 2 ? juce::String ("2nd") : n == 3 ? juce::String ("3rd")
                                                              : juce::String (n) + "th";
     const bool even = n % 2 == 0;
-    // Under kSubtleThdPct, as the hero shows it, how much it adds means more
-    // to a mix than which.
-    const bool subtle = hero.unit != "%" || hero.value.getFloatValue() < kSubtleThdPct;
+    // Under kSubtleThdPct, as the hero shows it (held), how much it adds
+    // means more to a mix than which.
     const juce::String flavour = juce::String (even ? "even - smooth, warm" : "odd - edgier, brighter")
-                               + (subtle ? ", usually subtle under " + juce::String (juce::roundToInt (kSubtleThdPct)) + "%" : juce::String());
+                               + (m_verdict.subtle ? ", usually subtle under " + juce::String (juce::roundToInt (kSubtleThdPct)) + "%" : juce::String());
     // A warning says itself alone: beside the flavour it wouldn't fit the line.
-    const bool aliasWarns = audibleAlias().warns();
+    const bool aliasWarns = shownAlias().warns();
     const juce::String rest = aliasWarns ? aliasNote : flavour + aliasing;
     const auto topic = aliasWarns ? help::Topic::harmonicsAliasing : even ? help::Topic::harmonicsEven : help::Topic::harmonicsOdd;
     return ViewTheme::Summary { "Adds mostly the " + juce::String (which) + " harmonic  -  " + rest, warn, "Distortion", hero.value, hero.unit }

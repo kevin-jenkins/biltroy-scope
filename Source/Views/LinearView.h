@@ -4,6 +4,7 @@
 #include <functional>
 #include "ExportTable.h"
 #include "ViewTheme.h"
+#include "EqCurveVerdict.h"
 #include "Post/PostProcessor.h"
 #include "Engines/Analysis.h"
 #include "Engines/CoherenceTrust.h"
@@ -119,6 +120,7 @@ public:
     {
         auto& c = m_curve[curve].coh;
         for (size_t k = from; k < to && k < c.size(); ++k) c[k] = coh;
+        judge();
         syncStoreEnabled();
     }
     juce::String delayNoteForTest() const     { return delayNote(); }
@@ -164,6 +166,7 @@ public:
             }
         }
         for (int i = 0; i < 4; ++i) m_curveBtn[i].setToggleState (i == curves, juce::dontSendNotification);
+        judge();
         syncStoreEnabled();
         repaint();
     }
@@ -176,6 +179,7 @@ public:
         std::fill (c.magDb.begin(), c.magDb.end(), magDb);
         std::fill (c.phaseDeg.begin(), c.phaseDeg.end(), phaseDeg);
         std::fill (c.coh.begin(), c.coh.end(), 0.95f);
+        judge();
         repaint();
     }
 
@@ -191,7 +195,7 @@ public:
     scope::plot::Axis magAxisForTest() const;
 
     // A curve within this of 0 dB everywhere reads as flat (dB).
-    static constexpr float kFlatDb = 0.5f;
+    static constexpr float kFlatDb = scope::EqCurveVerdict::kEdgeDb;
 
 private:
     static constexpr const char* kMonoBusText =
@@ -246,6 +250,8 @@ private:
     static constexpr float kSilentDb = -150.0f;
     static ViewTheme::Summary unmeasurableSummary (int nCurves, bool silent);
     scope::coherence::JudgeBand judgeBand() const;
+    void judge();                                        // m_verdict from the curves now
+    std::array<scope::coherence::Extremes, 2> extremesNow() const;   // each curve's boost and cut, judged
     juce::Colour storedColour (int curve) const;   // a stored curve's colour
     std::optional<scope::refs::Curve> captureCurve() const;   // what Store keeps
     bool shown (const scope::refs::Curve& c) const;            // a slot taken in this curves mode
@@ -321,6 +327,8 @@ private:
     double m_sampleRate = 0.0;
     int    m_n = PostProcessor::kEqFftDefault;   // FFT size of what is shown
     Curve  m_curve[2];                         // [1] used in two-curve mode only
+    scope::EqCurveVerdict m_verdict;          // the headline's edges, with hysteresis, from m_curve
+    int m_verdictFrames = 0;                  // m_frames it was last judged on
     int    m_curves = CurvesOne;               // the noise measurement's curves (kept while by level)
     bool   m_byLevel = false;
     mutable help::TermSpots m_terms;   // what the last paint can explain on hover

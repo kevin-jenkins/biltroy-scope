@@ -5,6 +5,7 @@
 */
 
 #include "ScopeFrame.h"
+#include <utility>
 #include "Theme/ScopeTheme.h"
 #include "Theme/ScopePlotStyle.h"
 #include "ScopeAbout.h"
@@ -80,7 +81,7 @@ void ScopeFrame::addContent()
     addAndMakeVisible (m_content);
     m_content.onTabChanged      = [this] { onTabChanged(); };
     m_content.onStimulusChanged = [this] { onStimulusChanged(); };
-    m_content.onHeadlineChanged = [this] { repaint (0, 0, getWidth(), tk::size::plotTop); };
+    m_content.onHeadlineChanged = [this] { syncHeadline(); repaint (0, 0, getWidth(), tk::size::plotTop); };
     m_content.onTestPanelChanged = [this] { refreshTestPanel(); };
 }
 
@@ -522,6 +523,7 @@ void ScopeFrame::timerCallback()
     if (m_tick % 12 == 0) updateSetupWarning();
     if (m_tick % 6 == 0) m_cpu.update (m_proc.isPreActive());   // ten times a second
     m_content.tick();
+    syncHeadline();   // a verdict waiting in the hold shows when it is due
     updateChannelEnable();
     syncBeforeAfter();   // a project load may have changed Match
     // The frame follows what plays within a tick, whatever started or
@@ -542,11 +544,12 @@ void ScopeFrame::timerCallback()
     ++m_tick;
 }
 
-// The showing tab's verdict, as the headline shows it.
+// The verdict on screen: the held one; until the hold has the view on
+// show, the view's own, never the last view's.
 text::Verdict ScopeFrame::shownVerdict() const
 {
-    const auto& s = m_content.summary();
-    return { s.text, s.heroLabel, s.heroValue, s.heroUnit, s.warn, s.next, s.topic };
+    const bool held = m_headlineSource == m_content.summarySource();
+    return held ? m_headline.shown() : tabVerdict();
 }
 
 // What "What does this mean?" explains: the verdict on show, or what the
@@ -581,6 +584,31 @@ void ScopeFrame::updateSetupWarning()
     }
 }
 
+// The verdict on screen: through the hold, so it changes calmly; a new
+// view (a tab, the Harmonics or Distortion tab's other view, another mode
+// or channel) shows its own at once.
+void ScopeFrame::syncHeadline()
+{
+    const auto source = std::as_const (m_content).summarySource();
+    const double now = m_headlineClock();
+    bool changed = true;
+    if (source != m_headlineSource)
+    {
+        m_headlineSource = source;
+        m_headline.reset (tabVerdict(), now);
+    }
+    else
+        changed = m_headline.update (tabVerdict(), now);
+    if (changed) repaint (0, 0, getWidth(), tk::size::plotTop);
+}
+
+// The showing tab's verdict as it reads now, before the hold.
+text::Verdict ScopeFrame::tabVerdict() const
+{
+    const auto& s = m_content.summary();
+    return { s.text, s.heroLabel, s.heroValue, s.heroUnit, s.warn, s.next, s.topic };
+}
+
 void ScopeFrame::syncChannelButtons()
 {
     m_channel.setMode (m_proc.getChannelMode());
@@ -603,6 +631,7 @@ void ScopeFrame::onTabChanged()
     if (m_shownTab != index && PostTabs::hasTestSignal (m_shownTab))
         m_content.stopMeasure (m_shownTab);
     m_shownTab = index;
+    syncHeadline();   // the new tab's verdict at once
     rebuildTestPanel();
     // Nothing on the other LISTEN tabs starts or stops a test signal, so none plays there.
     if (! PostTabs::hasTestSignal (index) && m_content.toneActive())

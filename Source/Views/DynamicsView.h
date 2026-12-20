@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "ExportTable.h"
 #include "ViewTheme.h"
+#include "DynamicsVerdict.h"
 #include "Post/PostProcessor.h"
 #include "Engines/Analysis.h"
 #include "Engines/CutWindow.h"
@@ -36,8 +37,11 @@ public:
     void loadState (const juce::ValueTree& v) { m_options.loadState (v); }
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
     // A cut's meaning for a mix: firm from kFirmPeakCutDb on peaks, gentle
-    // under kGentleAverageCutDb on average (both turned down, in dB).
-    static constexpr float kFirmPeakCutDb = 6.0f, kGentleAverageCutDb = 3.0f;
+    // under kGentleAverageCutDb on average (both turned down, in dB), as the
+    // verdict holds it; with two cuts, as a first judgement of them.
+    static constexpr float kFirmPeakCutDb      = scope::DynamicsVerdict::kFirmPeakCutDb;
+    static constexpr float kGentleAverageCutDb = scope::DynamicsVerdict::kGentleAverageCutDb;
+    static juce::String cutMeaning (const scope::DynamicsVerdict& v);
     static juce::String cutMeaning (float averageDb, float peakDb);
     void reset   ();   // clear all accumulated readings and history (keeps the zoom)
     void resetReadings();   // clear the cut readings only (average, peak hold, now); keeps the waveform
@@ -66,9 +70,17 @@ public:
         r.peakHold = -4.0f;
         r.cutNow = -2.5f;
         r.preDb = -12.0f; r.postDb = -15.0f;
+        judge();
         repaint();
     }
     void setPreConnectedForTest (bool c) { m_preConnected = c; repaint(); }
+    // The cut readings, as GrStats would give them, judged for the headline.
+    void setReadingsForTest (float average, float peakHold, float preDb, float postDb)
+    {
+        auto& r = m_grStats.readingsForTest();
+        r.average = average; r.peakHold = peakHold; r.preDb = preDb; r.postDb = postDb;
+        judge();
+    }
     float avgGrForTest() const { return m_grStats.readings().average; }   // the 30 s average cut, dB
     float cutNowForTest() const { return m_grStats.readings().cutNow; }   // "Cut now", dB
     float waveScaleForTest() const { return m_scale.scale(); }
@@ -94,6 +106,8 @@ private:
     scope::WaveEnvelope m_env;       // its columns, as last scanned for the tab
     scope::WaveScale    m_scale;     // the waveform's vertical zoom
     scope::GrStats      m_grStats;   // the cut readings and the levels
+    scope::DynamicsVerdict m_verdict;   // the headline's edges, with hysteresis, from m_grStats
+    void judge();                       // m_verdict from the readings now
 
     // How far Post lags Pre, in samples (set by the editor's LagTracker). Pre
     // is read back by this much before comparing levels; without it every

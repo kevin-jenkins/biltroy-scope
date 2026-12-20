@@ -94,6 +94,13 @@ void DynamicsView::measureCut (const CaptureChunk& cap)
     t.preDb      = rms.preDb;
     t.postDb     = rms.postDb;
     m_grStats.add (t, m_clock());
+    judge();
+}
+
+void DynamicsView::judge()
+{
+    const auto& r = m_grStats.readings();
+    m_verdict = scope::DynamicsVerdict::next (m_verdict, { -r.average, -r.peakHold, r.postDb - r.preDb });
 }
 
 void DynamicsView::mouseDoubleClick (const juce::MouseEvent& e)
@@ -108,6 +115,7 @@ void DynamicsView::mouseDoubleClick (const juce::MouseEvent& e)
 void DynamicsView::resetReadings()
 {
     m_grStats.resetReadings();
+    m_verdict = {};
 }
 
 // Clear every accumulated reading and history so measurement starts over after a
@@ -118,6 +126,7 @@ void DynamicsView::reset()
     m_history.clear();
     m_env.clear();
     m_grStats.reset();
+    m_verdict = {};
     m_grFlashEnd = m_clock() + 200.0;   // a brief flash for feedback
     repaint();
 }
@@ -513,31 +522,39 @@ ViewTheme::Summary DynamicsView::summary() const
     // GR is measured as "how much quieter Post is than Pre", so a compressor
     // with matching make-up gain looks like no cut. Say what was measured.
     const auto& r = m_grStats.readings();
-    const bool noDrop = r.average > -0.5f && r.peakHold > -1.0f;
+    const bool noDrop = ! m_verdict.cuts();
     if (noDrop)
         s = "No drop in level measured  -  make-up gain can hide compression; the Compression test shows it";
     else
-        s = "Turning down about " + juce::String (-r.average, 1) + " dB on average, up to "
-          + juce::String (-r.peakHold, 1) + " dB on peaks";
+        s = "Turning down about " + ViewTheme::fmtSentenceDb (-r.average) + " dB on average, up to "
+          + ViewTheme::fmtSentenceDb (-r.peakHold) + " dB on peaks";
 
     const float delta = r.postDb - r.preDb;
-    if (std::abs (delta) >= 0.5f)
-        s << "  -  output is " << juce::String (std::abs (delta), 1) << " dB "
-          << (delta > 0.0f ? "louder" : "quieter");
-    if (! noDrop) s << cutMeaning (r.average, r.peakHold);
+    if (m_verdict.level != 0)
+        s << "  -  output is " << ViewTheme::fmtSentenceDb (std::abs (delta)) << " dB "
+          << (m_verdict.level > 0 ? "louder" : "quieter");
+    if (! noDrop) s << cutMeaning (m_verdict);
     return ViewTheme::Summary { s, false, "Average cut", juce::String (juce::jmax (0.0f, -r.average), 1), "dB" }
         .about (noDrop ? help::Topic::dynamicsNoDrop : help::Topic::dynamicsCut);
 }
 
+// The verdict's edges for a cut's meaning sit where the sentence's rounded
+// number reaches them (DynamicsVerdict.h).
+static_assert (scope::DynamicsVerdict::kMeaningMarginDb * 2.0f == ViewTheme::kSentenceDbStep);
+static_assert (scope::DynamicsVerdict::kGentleAverageCutDb >= ViewTheme::kSentenceDbStepFrom);
+
 // What a cut means for a mix, as a clause: firm on the peaks, or gentle on
 // average; nothing between, where the numbers speak for themselves.
-// Judged on the cuts as the sentence shows them, to a tenth of a dB.
+juce::String DynamicsView::cutMeaning (const scope::DynamicsVerdict& v)
+{
+    if (v.firm)     return "  -  firm compression: check the transients still punch";
+    if (v.gentle()) return "  -  gentle leveling";
+    return {};
+}
+
 juce::String DynamicsView::cutMeaning (float averageDb, float peakDb)
 {
-    const auto shown = [] (float cutDb) { return std::round (-cutDb * 10.0f) / 10.0f; };
-    if (shown (peakDb) >= kFirmPeakCutDb)       return "  -  firm compression: check the transients still punch";
-    if (shown (averageDb) < kGentleAverageCutDb) return "  -  gentle leveling";
-    return {};
+    return cutMeaning (scope::DynamicsVerdict::next ({}, { -averageDb, -peakDb, 0.0f }));
 }
 
 //==============================================================================

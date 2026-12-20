@@ -688,3 +688,21 @@ TEST_CASE ("EQ curve: beside a curve that can't be measured, a flat one isn't ex
     one.v->setFlatForTest (0.0f, 0.0f);
     CHECK (one.v->summary().topic == help::Topic::eqFlat);
 }
+
+TEST_CASE ("EQ curve: the hero's label never contradicts its sign, whichever side was held")
+{
+    FedEq r;
+    auto& v = r.e->content().linearView();
+    v.fillForTest (scopetest::kSR, 32768);
+    // The whole curve a little over 0, then a little under: inside the
+    // boost/cut band, whichever side the hero held gives way to the sign.
+    v.setFlatForTest (0.3f, 0.0f);
+    auto s = v.summary();
+    CAPTURE (s.text);
+    CHECK (s.heroLabel == "Biggest boost");
+    CHECK (s.heroValue == "+0.3");
+    v.setFlatForTest (-0.3f, 0.0f);
+    s = v.summary();
+    CHECK (s.heroLabel == "Biggest cut");
+    CHECK (s.heroValue == "-0.3");
+}

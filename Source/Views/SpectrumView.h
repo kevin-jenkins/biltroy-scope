@@ -4,6 +4,7 @@
 #include <numeric>
 #include "ExportTable.h"
 #include "ViewTheme.h"
+#include "ToneVerdict.h"
 #include "Post/PostProcessor.h"
 #include "Engines/Analysis.h"
 #include "Engines/PeakMarkers.h"
@@ -152,6 +153,7 @@ private:
     scope::analysis::ToneEdgeState m_toneEdge;
     // The headline's bands, read once per frame; summary() only reads them.
     std::array<scope::analysis::ToneBand, 3> m_toneBands {};
+    scope::ToneVerdict m_toneVerdict;   // the headline's edges, with hysteresis, from m_toneBands
     void readToneBands();
     // Silence, the warm-up and the markers' cadence (ToneActivity.h).
     scope::ToneActivity m_activity;

@@ -138,9 +138,14 @@ TEST_CASE ("Guidance UI: the explanation is the verdict's, and follows the headl
     auto& ex = openExplain (f);
     CHECK (ex.topic() == Topic::compressionIntro);
 
-    // A curve comes in while it's open: it explains that verdict now.
+    // A curve comes in while it's open: it explains that verdict once the
+    // headline shows it, and not before.
+    f.skipHeadlineHoldForTest();
     tabs.transferView().setTransferForTest (straightCurve());
     tabs.refreshHeadlineForTest();   // a tick would read the processor's curve over it
+    f.followVerdictForTest();
+    CHECK (ex.topic() == Topic::compressionIntro);   // the new verdict waits in the hold
+    f.syncHeadlineForTest();
     f.followVerdictForTest();
     REQUIRE (ex.isVisible());
     CHECK (ex.topic() == Topic::compressionNone);
@@ -438,9 +443,11 @@ TEST_CASE ("Guidance UI: the explanations quote the numbers the verdicts switch 
     CHECK (TransferView::ratioMeaning (2.96) == ", firm");
     CHECK (TransferView::ratioMeaning (2.94) == ", gentle");
     CHECK (TransferView::ratioMeaning (7.96) == ", like a limiter");
-    CHECK (DynamicsView::cutMeaning (-2.96f, -4.0f).isEmpty());
-    CHECK (DynamicsView::cutMeaning (-2.94f, -4.0f) == "  -  gentle leveling");
-    CHECK (DynamicsView::cutMeaning (-4.0f, -5.96f).contains ("firm"));
+    // The sentence shows a cut from 1 dB to the nearest 0.5 dB.
+    CHECK (DynamicsView::cutMeaning (-2.76f, -4.0f).isEmpty());
+    CHECK (DynamicsView::cutMeaning (-2.74f, -4.0f) == "  -  gentle leveling");
+    CHECK (DynamicsView::cutMeaning (-4.0f, -5.76f).contains ("firm"));
+    CHECK_FALSE (DynamicsView::cutMeaning (-4.0f, -5.74f).contains ("firm"));
 
     scopetest::PostRig r;
     auto& harm = r.frame().contentForTest().harmonicsView();
@@ -461,6 +468,8 @@ TEST_CASE ("Guidance UI: the explanations quote the numbers the verdicts switch 
     CHECK_FALSE (harm.summary().text.contains ("subtle"));
     hr.post.thdPct = 0.994;   // 0.99 %
     hr.post.amp[1] = 0.5 * 0.00994;
+    harm.setToneActive (false);   // a fresh tone: a first judgement, with nothing held
+    harm.setToneActive (true);
     harm.setResultForTest (hr);
     CHECK (harm.summary().text.contains ("usually subtle under 1%"));
 }

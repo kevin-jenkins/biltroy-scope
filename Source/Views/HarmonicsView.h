@@ -4,6 +4,7 @@
 #include "ExportTable.h"
 #include <array>
 #include "ViewTheme.h"
+#include "HarmonicsVerdict.h"
 #include "Post/PostProcessor.h"
 #include "Engines/Analysis.h"
 #include "Engines/AliasScan.h"
@@ -81,7 +82,7 @@ public:
     void selectBandForTest (int band);
     struct ThdnLabel { juce::String pre, post, mark; };   // what the THD+N rows draw
     ThdnLabel       thdnLabel() const;
-    void            setResultForTest (const PostProcessor::HarmResult& r) { m_res = r; repaint(); }
+    void            setResultForTest (const PostProcessor::HarmResult& r) { m_res = r; judge(); repaint(); }
     juce::Rectangle<float> plotRectForTest() const { return plot().rect(); }
     juce::Rectangle<float> titleAreaForTest() const { return titleArea(); }
     juce::Rectangle<int>   panelForTest() const { return panelBounds(); }
@@ -126,7 +127,7 @@ public:
     // The Alias column's hover adds this while aliasing may be heard.
     static constexpr const char* kOversamplingHint = "Try the plugin's oversampling, if it has one.";
     // Under this much distortion (%), the headline says it is usually subtle on a mix.
-    static constexpr float kSubtleThdPct = 1.0f;
+    static constexpr float kSubtleThdPct = scope::HarmonicsVerdict::kSubtleThdPct;
     static constexpr int kReadoutW = 176;   // the readout column, right of the plot
     static constexpr int kPanelH   = 252;   // its panel: THD, THD+N, harmonics, floor
     // A readout row: its label, then (THD+N's Post row) the "at floor" mark,
@@ -221,6 +222,10 @@ private:
     static juce::String aliasText (const scope::analysis::Harmonics& s, bool read);   // "-62 dB", "none", "<fl", "n/a", "---"
     bool              aliases() const;
     scope::analysis::AudibleAlias audibleAlias() const;   // the plugin's, against the tone's own
+    scope::analysis::AudibleAlias shownAlias() const;     // audibleAlias(), at the headline's held level
+    void judge();                                         // m_verdict from m_res
+    scope::HarmonicsVerdict m_verdict;                    // the headline's edges, with hysteresis
+    int m_verdictFrames = 0;                              // m_res.frames it was last judged on
     juce::String      aliasVerdictText() const;    // the headline's aliasing clause, or empty
     juce::String      blindAdvice() const;
     // A floor over this (dB re tone) can hide folds too faint to count one

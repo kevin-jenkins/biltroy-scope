@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "ExportTable.h"
 #include "ViewTheme.h"
+#include "WaveformVerdict.h"
 #include "Post/PostProcessor.h"
 #include "Engines/Analysis.h"
 #include "Engines/LoudestMoment.h"
@@ -201,6 +202,9 @@ private:
     void setFrozen (bool on);
     void syncButtons();
     bool outputSilent() const { return m_moment.outputSilent(); }   // a loud Pre, Post silent
+    float levelChangeDb() const;   // Post's RMS over Pre's in the moment held, 0 while either is silent
+    void  judge();                 // m_verdict from the moment held
+    scope::WaveformVerdict m_verdict;   // the headline's edges, with hysteresis
     juce::String titleTech() const;
 
     // paint()'s stages.

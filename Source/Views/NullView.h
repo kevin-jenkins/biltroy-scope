@@ -5,6 +5,7 @@
 #include "ViewTheme.h"
 #include "Post/PostProcessor.h"
 #include "Engines/Null.h"
+#include "NullHeadline.h"
 #include "ViewCommon.h"
 #include "Plot.h"
 #include "Theme/ScopePlotStyle.h"
@@ -68,7 +69,8 @@ public:
     juce::Rectangle<float> plotRectForTest() const { return plotArea(); }
 
     void setListenForTest (bool on) { m_listenBtn.setToggleState (on, juce::sendNotificationSync); }
-    void setResultForTest (const scope::NullEngine::Result& r) { m_res = r; m_lagLocked = true; settleDepth(); }
+    void setResultForTest (const scope::NullEngine::Result& r)
+    { m_res = r; m_lagLocked = true; settleDepth(); m_verdict = scope::NullVerdict::next (m_verdict, m_res); }
     void setCursorForTest (int x) { m_cursor.lockAt (x); repaint(); }
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
@@ -90,6 +92,8 @@ private:
 
     PostProcessor& m_proc;
     scope::NullEngine::Result   m_res;
+    scope::NullVerdict m_verdict;   // the headline's edges, with hysteresis, from m_res
+    int m_verdictFrames = 0;        // m_res.frames it was last judged on
     scope::NullEngine::Depth    m_shownDepth = scope::NullEngine::Depth::Deep;   // the note's case, settled
     bool                      m_depthShown = false;                         // m_shownDepth is from a reading shown
     bool                      m_lagLocked = false;

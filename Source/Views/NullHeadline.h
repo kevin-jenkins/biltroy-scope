@@ -10,6 +10,7 @@
 #include <JuceHeader.h>
 #include "Engines/Null.h"
 #include "Post/HelpText.h"
+#include "VerdictEdge.h"
 
 namespace scope
 {
@@ -29,7 +30,53 @@ static constexpr double kNullIdenticalDb = -90.0;
 static constexpr double kNullTransparentDb = -60.0;
 static constexpr double kNullSubtleDb = -NullEngine::kShallowNullDb;   // "a small change" or "clearly changes"
 
-inline NullHeadline nullHeadline (const NullEngine::Result& r)
+// The edges the headline's words turn on, with hysteresis (VerdictEdge.h):
+// how deep the null is, against kNullIdenticalDb, kNullTransparentDb and
+// kNullSubtleDb with the engine's own kDepthHysteresisDb; the band named as
+// changed most, kept until another is clearly shallower; and whether a level
+// match is worth naming.
+struct NullVerdict
+{
+    enum Level { identical, transparent, subtle, clear };
+    static constexpr double kEdgesDb[3]        = { kNullIdenticalDb, kNullTransparentDb, kNullSubtleDb };
+    static constexpr float  kWorstMarginDb     = 3.0f;    // another band shallower by this takes over
+    static constexpr float  kMatchEdgeDb       = 0.05f;   // a level match under it rounds to 0.0 dB: unnamed
+    static constexpr float  kMatchMarginDb     = 0.02f;
+
+    Level level = clear;
+    int   worst = -1;          // the shallowest band (NullEngine::kBandNames), -1: none valid
+    bool  matched = false;     // the level match is named
+    bool  primed = false;
+
+    static NullVerdict next (const NullVerdict& was, const NullEngine::Result& r)
+    {
+        NullVerdict v;
+        v.level   = nextLevel (was, r.nullDepthDb);
+        v.worst   = verdict::largest (was.primed ? was.worst : -1, bandDepths (r), r.bandValid,
+                                      was.primed ? kWorstMarginDb : 0.0f);
+        v.matched = verdict::past (was.primed, was.matched, (float) std::abs (r.gainDb), kMatchEdgeDb, kMatchMarginDb);
+        v.primed  = true;
+        return v;
+    }
+
+private:
+    static Level nextLevel (const NullVerdict& was, double depthDb)
+    {
+        const auto margin = (float) NullEngine::kDepthHysteresisDb;
+        for (int i = 0; i < 3; ++i)
+            if (verdict::past (was.primed, was.level <= i, (float) -depthDb, (float) -kEdgesDb[i], margin))
+                return (Level) i;
+        return clear;
+    }
+
+    static std::array<float, 3> bandDepths (const NullEngine::Result& r)
+    {
+        return { (float) r.bandDepthDb[0], (float) r.bandDepthDb[1], (float) r.bandDepthDb[2] };
+    }
+};
+
+// The headline for a reading, in the words `v` (NullVerdict::next of it) chose.
+inline NullHeadline nullHeadline (const NullEngine::Result& r, const NullVerdict& v)
 {
     NullHeadline h;
     if (r.frames == 0 || ! r.signalPresent)
@@ -42,33 +89,30 @@ inline NullHeadline nullHeadline (const NullEngine::Result& r)
     const juce::String num = juce::String (juce::roundToInt (r.nullDepthDb)) + " dB";
 
     juce::StringArray matched;
-    if (std::abs (r.gainDb) >= 0.05)
+    if (v.matched)
         matched.add (juce::String (r.gainDb, 1) + " dB level match");
     if (r.polarityInverted)
         matched.add ("a polarity flip");
     const juce::String after = matched.isEmpty() ? juce::String()
                                                  : ", after a " + matched.joinIntoString (" and ");
 
-    if (r.nullDepthDb <= kNullIdenticalDb)
+    if (v.level == NullVerdict::identical)
     {
         h.text = "Nulls to " + num + "  -  Post is identical to Pre" + after;
         h.topic = help::Topic::nullDeep;
         return h;
     }
     // Where the plugin changes the sound most: the shallowest band.
-    int worst = -1;
-    for (int b = 0; b < 3; ++b)
-        if (r.bandValid[(size_t) b] && (worst < 0 || r.bandDepthDb[(size_t) b] > r.bandDepthDb[(size_t) worst]))
-            worst = b;
+    const int worst = v.worst;
     const juce::String where = worst >= 0 ? juce::String ("; most in the ") + NullEngine::kBandNames[worst]
                                             + " (" + juce::String (juce::roundToInt (r.bandDepthDb[(size_t) worst])) + " dB)"
                                           : juce::String();
-    if (r.nullDepthDb <= kNullTransparentDb)
+    if (v.level == NullVerdict::transparent)
     {
         h.text = "Nulls to " + num + "  -  practically no change, unlikely to be heard on a mix" + after;
         h.topic = help::Topic::nullDeep;
     }
-    else if (r.nullDepthDb <= kNullSubtleDb)
+    else if (v.level == NullVerdict::subtle)
     {
         h.text = "Nulls to " + num + "  -  a small change" + after + where;
         h.topic = help::Topic::nullSmall;
@@ -79,6 +123,12 @@ inline NullHeadline nullHeadline (const NullEngine::Result& r)
         h.topic = help::Topic::nullClear;
     }
     return h;
+}
+
+// The headline for one reading on its own, with nothing shown before.
+inline NullHeadline nullHeadline (const NullEngine::Result& r)
+{
+    return nullHeadline (r, NullVerdict::next ({}, r));
 }
 
 // What you'll hear in the difference, in plain words: nothing

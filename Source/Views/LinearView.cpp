@@ -418,7 +418,34 @@ void LinearView::update()
     for (int i = 0; i < nCurves; ++i)
         derivePhase (m_curve[i], phase[i], latency);
     noteJudged();
+    judge();
     syncStoreEnabled();
+}
+
+std::array<scope::coherence::Extremes, 2> LinearView::extremesNow() const
+{
+    std::array<scope::coherence::Extremes, 2> ext {};
+    const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
+    for (int i = 0; i < nCurves; ++i)
+        ext[(size_t) i] = scope::coherence::extremes (m_curve[i].magDb, m_curve[i].coh, judgeBand());
+    return ext;
+}
+
+void LinearView::judge()
+{
+    if (m_frames < m_verdictFrames) m_verdict = {};   // a new measurement: no verdict carried over
+    m_verdictFrames = m_frames;
+    const auto ext = extremesNow();
+    const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
+    scope::EqCurveVerdict::Reading r;
+    for (int i = 0; i < nCurves; ++i)
+    {
+        const auto& e = ext[(size_t) i];
+        r.measured[(size_t) i] = e.hiV >= e.loV;   // extremes found a bin
+        r.boostDb[(size_t) i] = r.measured[(size_t) i] ? e.hiV : 0.0f;
+        r.cutDb[(size_t) i]   = r.measured[(size_t) i] ? e.loV : 0.0f;
+    }
+    m_verdict = scope::EqCurveVerdict::next (m_verdict, r);
 }
 
 // Feeds the can't-map hold this frame's judgement. Before the curve settles,
@@ -939,24 +966,21 @@ ViewTheme::Summary LinearView::summary() const
         return { "Press Measure  -  Pre plays noise through your plugin to map its EQ curve." };
 
     using Ext = scope::coherence::Extremes;   // biggest boost and cut over the band judged
-    auto describe = [] (const Ext& e)
+    auto describe = [this] (const Ext& e, int i)
     {
         juce::StringArray parts;
-        if (e.hiV >=  kFlatDb) parts.add ("boosts up to " + juce::String (e.hiV, 1) + " dB near " + ViewTheme::fmtHz (e.hiF));
-        if (e.loV <= -kFlatDb) parts.add ("cuts up to "   + juce::String (-e.loV, 1) + " dB near " + ViewTheme::fmtHz (e.loF));
+        if (m_verdict.boosts[(size_t) i]) parts.add ("boosts up to " + juce::String (e.hiV, 1) + " dB near " + ViewTheme::fmtHz (e.hiF));
+        if (m_verdict.cuts[(size_t) i])   parts.add ("cuts up to "   + juce::String (-e.loV, 1) + " dB near " + ViewTheme::fmtHz (e.loF));
         return parts.isEmpty() ? "flat  -  within " + juce::String (kFlatDb, 1) + " dB everywhere" : parts.joinIntoString (",  ");
     };
 
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
-    Ext ext[2];
+    const auto ext = extremesNow();
     juce::String s;
-    float best = 0.0f;
+    float boost = -1.0e9f, cut = 1.0e9f;
     int nTrusted = 0;
     for (int i = 0; i < nCurves; ++i)
-    {
-        ext[i] = scope::coherence::extremes (m_curve[i].magDb, m_curve[i].coh, judgeBand());
         if (judged (m_curve[i])) ++nTrusted;   // as Store's gate: extremes found a bin
-    }
     // Nothing trusted yet: still settling. Nothing trusted after a while:
     // the output doesn't follow the input. One curve trusted and the other
     // not after a while: that one has no signal of its own to measure.
@@ -973,17 +997,26 @@ ViewTheme::Summary LinearView::summary() const
             unmeasured = true;
             continue;
         }
-        if (nCurves == 2) s << (i > 0 ? "  -  " : "") << curveName (i) << " " << describe (ext[i]);
-        else              s = describe (ext[i]);
-        for (float v : { ext[i].hiV, ext[i].loV })
-            if (std::abs (v) > std::abs (best)) best = v;
+        if (nCurves == 2) s << (i > 0 ? "  -  " : "") << curveName (i) << " " << describe (ext[(size_t) i], i);
+        else              s = describe (ext[(size_t) i], i);
+        boost = juce::jmax (boost, ext[(size_t) i].hiV);
+        cut   = juce::jmin (cut,   ext[(size_t) i].loV);
     }
     s = s.substring (0, 1).toUpperCase() + s.substring (1);
     if (m_latSamples != 0)
         s << "  -  delays audio by " << m_latSamples << " samples";
-    const bool boost = best >= 0.0f;
-    return ViewTheme::Summary { s, false, boost ? "Biggest boost" : "Biggest cut", ViewTheme::fmtSigned (best), "dB" }
-        .about (std::abs (best) >= kFlatDb ? help::Topic::eqShape : unmeasured ? help::Topic::none : help::Topic::eqFlat);
+    // The biggest change, boost or cut as held; neither measured: 0.
+    // A held side whose value has the other sign (the whole curve now on
+    // one side of 0) gives way to the bigger by size, as unheld.
+    const float hi = boost > -1.0e9f ? boost : 0.0f, lo = cut < 1.0e9f ? cut : 0.0f;
+    bool isBoost = m_verdict.biggestIsBoost;
+    if ((isBoost && hi < 0.0f) || (! isBoost && lo > 0.0f)) isBoost = std::abs (hi) >= std::abs (lo);
+    const float best = isBoost ? hi : lo;
+    bool shaped = false;   // a curve the sentence says boosts or cuts
+    for (int i = 0; i < nCurves; ++i)
+        shaped = shaped || m_verdict.boosts[(size_t) i] || m_verdict.cuts[(size_t) i];
+    return ViewTheme::Summary { s, false, isBoost ? "Biggest boost" : "Biggest cut", ViewTheme::fmtSigned (best), "dB" }
+        .about (shaped ? help::Topic::eqShape : unmeasured ? help::Topic::none : help::Topic::eqFlat);
 }
 
 //==============================================================================
