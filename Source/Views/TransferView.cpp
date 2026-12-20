@@ -27,7 +27,6 @@ TransferView::TransferView (PostProcessor& p)
     : m_proc (p), m_slots (p.references(), scope::refs::Tab::Compression, 1)   // pattern 0 is "No change"'s
 {
     m_measureBtn.setClickingTogglesState (true);
-    m_measureBtn.getProperties().set ("armed", true);
     m_measureBtn.onClick = [this]
     {
         m_measureActive = m_measureBtn.getToggleState();

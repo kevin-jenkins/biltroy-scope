@@ -56,6 +56,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "Dsp/Constants.h"
 #include "Dsp/InvalidOutput.h"
 #include "Dsp/PairFft.h"
 #include <algorithm>
@@ -111,7 +112,7 @@ public:
     struct Result
     {
         int    frames      = 0;         // frames in the average since the last reset
-        double sampleRate  = 48000.0;
+        double sampleRate  = kFallbackSampleRate;
         bool   signalPresent = false;   // Pre and Post both had level in the band
         double gain        = 1.0;       // fitted Post/Pre gain (linear, can be negative)
         double gainDb      = 0.0;       // of |gain|
@@ -135,6 +136,7 @@ public:
     };
     static constexpr const char* kBandNames[3]   = { "Lows", "Mids", "Highs" };
     static constexpr double      kBandEdgesHz[4] = { 20.0, 250.0, 4000.0, 20000.0 };
+    static_assert (std::size (kBandEdgesHz) == std::size (kBandNames) + 1, "an edge either side of each band");
 
     NullEngine()
     {
@@ -164,7 +166,7 @@ public:
     {
         {
             const juce::SpinLock::ScopedLockType sl (m_lock);
-            m_sr = sampleRate > 0.0 ? sampleRate : 48000.0;
+            m_sr = rateOrFallback (sampleRate);
         }
         startSession();
     }
@@ -317,7 +319,7 @@ private:
         double rideAbs = 0.0;
         int rideFrames = 0;
         int frames = 0, lag = 0;
-        double sr = 48000.0;
+        double sr = kFallbackSampleRate;
     };
 
     // The averages and what they belong to, copied under the lock; none
@@ -406,8 +408,8 @@ private:
     static std::pair<int, int> bandBins (double sr)
     {
         const double binHz = sr / kFftSize;
-        const int k0 = juce::jlimit (1, kNumBins - 1, (int) std::ceil  (20.0 / binHz));
-        const int k1 = juce::jlimit (k0, kNumBins - 1, (int) std::floor (juce::jmin (20000.0, 0.5 * sr) / binHz));
+        const int k0 = juce::jlimit (1, kNumBins - 1, (int) std::ceil  (kBandEdgesHz[0] / binHz));
+        const int k1 = juce::jlimit (k0, kNumBins - 1, (int) std::floor (juce::jmin (kBandEdgesHz[std::size (kBandEdgesHz) - 1], 0.5 * sr) / binHz));
         return { k0, k1 };
     }
 
@@ -586,7 +588,7 @@ private:
     Ride                m_ride;                // guarded by m_lock: the reading being gathered
     int                 m_frames = 0;          // guarded by m_lock
     int                 m_lag = 0;             // written by the audio thread under m_lock
-    double              m_sr = 48000.0;        // guarded by m_lock
+    double              m_sr = kFallbackSampleRate;        // guarded by m_lock
     std::atomic<double> m_gainLive { 1.0 };
     std::atomic<bool>   m_resetPending { true };
     std::atomic<bool>   m_forgetGain { true };   // set by reset(): the next clear also drops the gain

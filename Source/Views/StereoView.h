@@ -83,7 +83,7 @@ public:
 
 private:
     static constexpr int kBins = PostProcessor::kNumSpecBins;
-    static constexpr float kLoHz = 20.0f, kHiHz = 20000.0f;
+    static constexpr float kLoHz = (float) scope::plot::kAudioLoHz, kHiHz = (float) scope::plot::kAudioHiHz;
 
     // Goniometer trail (GonioTrail.h): ~21 ms at 48 kHz. Short on purpose: as a continuous trace this is a
     // Lissajous, and a long trail turns dense material into a solid scribble.

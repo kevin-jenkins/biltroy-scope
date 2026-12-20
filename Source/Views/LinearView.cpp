@@ -16,7 +16,6 @@ LinearView::LinearView (PostProcessor& p)
     : m_proc (p), m_slots (p.references(), scope::refs::Tab::Eq)
 {
     m_measureBtn.setClickingTogglesState (true);
-    m_measureBtn.getProperties().set ("armed", true);
     m_measureBtn.onClick = [this]
     {
         m_measureActive = m_measureBtn.getToggleState();
@@ -321,7 +320,7 @@ LinearView::Panels LinearView::panels() const
 double LinearView::topHz() const
 {
     // 20 kHz, or just under Nyquist at 44.1 kHz and below.
-    return m_sampleRate > 0.0 ? juce::jmin (20000.0, 0.45 * m_sampleRate) : 20000.0;
+    return m_sampleRate > 0.0 ? juce::jmin (scope::plot::kAudioHiHz, 0.45 * m_sampleRate) : scope::plot::kAudioHiHz;
 }
 
 // One of the two stacked panels: its title over the well, a row of its own.
@@ -523,7 +522,7 @@ void LinearView::drawPanelGrid (juce::Graphics& g, const scope::plot::Plot& p, Q
     std::vector<scope::plot::Tick> yTicks = p.yAxis().clamp ? levelTicks (q, vMin, vMax, p.rect().getHeight())
                                                            : scope::plot::linearTicks (p.yAxis(), 6), xTicks;
     if (p.xAxis().clamp)
-        for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
+        for (double f : scope::plot::kFreqTicksHz)
             xTicks.push_back ({ f, (f >= 1000.0) ? juce::String (f / 1000.0, 0) + "k" : juce::String ((int) f) });
     else
         xTicks = scope::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f);
@@ -995,7 +994,7 @@ scope::exporting::Table LinearView::exportTable() const
                     const std::vector<float>* mag, const std::vector<float>* ph, const std::vector<float>* coh)
     {
         if (sr <= 0.0 || n <= 0 || mag == nullptr) return;
-        const double top = juce::jmin (20000.0, 0.45 * sr, m_sampleRate > 0.0 ? topHz() : 20000.0);   // drawn to the live curve's top
+        const double top = juce::jmin (scope::plot::kAudioHiHz, 0.45 * sr, m_sampleRate > 0.0 ? topHz() : scope::plot::kAudioHiHz);   // drawn to the live curve's top
         std::vector<double> xs, m, p, c;
         for (size_t k = 1; k < mag->size(); ++k)
         {
@@ -1116,7 +1115,7 @@ bool LinearView::levelRead (int curve, size_t k) const
 
 double LinearView::levelTopHz() const
 {
-    return m_family.sampleRate > 0.0 ? juce::jmin (20000.0, 0.45 * m_family.sampleRate) : 20000.0;
+    return m_family.sampleRate > 0.0 ? juce::jmin (scope::plot::kAudioHiHz, 0.45 * m_family.sampleRate) : scope::plot::kAudioHiHz;
 }
 
 // The area the by-level status is fitted into, bottom left in the level well.

@@ -130,7 +130,7 @@ juce::Rectangle<float> HammersteinView::explainerRect() const
 double HammersteinView::rateShown() const
 {
     if (m_kernels.valid) return m_kernels.sampleRate;
-    return m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
+    return scope::rateOrFallback (m_proc.getSampleRate());
 }
 
 // 20 Hz up to the kernels' top, the level in dB, kSpanDb tall and topped

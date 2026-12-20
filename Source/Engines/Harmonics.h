@@ -32,6 +32,7 @@
 #include <JuceHeader.h>
 #include "Analysis.h"
 #include "Thdn.h"
+#include "Dsp/Constants.h"
 #include "Dsp/InvalidOutput.h"
 
 #include <array>
@@ -446,7 +447,7 @@ private:
         ch.lastSeq [(size_t) ch.lastHead] = ++m_frameSeq;
         m_latestSeq.store (m_frameSeq);
         ch.lastTone[(size_t) ch.lastHead] = m_runToneHz;
-        ch.frames = juce::jmin (ch.frames + 1, 1 << 20);
+        ch.frames = juce::jmin (ch.frames + 1, kFrameCountCap);
         ++m_gen;
     }
 

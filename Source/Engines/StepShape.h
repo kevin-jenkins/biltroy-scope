@@ -87,19 +87,25 @@ struct StepShape
         return m;
     }
 
+    // What of() keeps each setting to.
+    static constexpr double kMinDb      = -100.0, kMaxDb      = 0.0;
+    static constexpr double kMinSeconds = 0.05,   kMaxSeconds = 10.0;
+    static constexpr double kMinToneHz  = 100.0,  kMaxToneHz  = 10000.0;
+    static constexpr double kMaxToneShare = 0.45;   // of the sample rate
+
     static StepShape of (const double (&levelDb)[3], const double (&seconds)[3], double toneHz, double sampleRate)
     {
         const StepShape d;
         StepShape s;
         for (int i = 0; i < 3; ++i)
         {
-            s.levelDb[i] = std::isfinite (levelDb[i]) ? juce::jlimit (-100.0, 0.0, levelDb[i]) : d.levelDb[i];
+            s.levelDb[i] = std::isfinite (levelDb[i]) ? juce::jlimit (kMinDb, kMaxDb, levelDb[i]) : d.levelDb[i];
             const double t = seconds[i];
             if (i == 2 && ! (std::isfinite (t) && t > 0.0)) s.seconds[i] = 0.0;
-            else s.seconds[i] = std::isfinite (t) ? juce::jlimit (0.05, 10.0, t) : d.seconds[i];
+            else s.seconds[i] = std::isfinite (t) ? juce::jlimit (kMinSeconds, kMaxSeconds, t) : d.seconds[i];
         }
-        const double maxTone = juce::jmin (10000.0, 0.45 * sampleRate);
-        s.toneHz = std::isfinite (toneHz) ? juce::jlimit (juce::jmin (100.0, maxTone), maxTone, toneHz) : d.toneHz;
+        const double maxTone = juce::jmin (kMaxToneHz, kMaxToneShare * sampleRate);
+        s.toneHz = std::isfinite (toneHz) ? juce::jlimit (juce::jmin (kMinToneHz, maxTone), maxTone, toneHz) : d.toneHz;
         return s;
     }
 };

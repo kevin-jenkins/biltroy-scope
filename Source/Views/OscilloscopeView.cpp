@@ -20,6 +20,8 @@ scope::plot::PlotGeometry OscilloscopeView::geometry()
 
 namespace
 {
+constexpr float kSilentPeakDb = -90.0f;   // the peak a silent output reads
+constexpr float kAudibleRms   = 1.0e-6f;  // a side quieter than this has no level to match
 const juce::String kMinus (juce::CharPointer_UTF8 ("\xe2\x88\x92"));
 
 
@@ -250,7 +252,7 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
 float OscilloscopeView::postGain() const
 {
     if (outputSilent()) return 1.0f;   // a silenced output's residue isn't blown up to the input's loudness
-    return (m_matchLevels && m_moment.shapePost().rms > 1.0e-6f && m_moment.shapePre().rms > 1.0e-6f)
+    return (m_matchLevels && m_moment.shapePost().rms > kAudibleRms && m_moment.shapePre().rms > kAudibleRms)
          ? juce::jlimit (1.0f / 16.0f, 16.0f, m_moment.shapePre().rms / m_moment.shapePost().rms) : 1.0f;
 }
 
@@ -430,7 +432,7 @@ juce::Path OscilloscopeView::tracePath (const scope::plot::Plot& p, const std::v
 std::vector<scope::plot::LegendItem> OscilloscopeView::legendItems() const
 {
     const float gain = postGain();
-    const float peakDb = juce::Decibels::gainToDecibels (m_moment.shapePost().peak, -90.0f);
+    const float peakDb = juce::Decibels::gainToDecibels (m_moment.shapePost().peak, kSilentPeakDb);
     const bool scaled = std::abs (gain - 1.0f) > 0.01f;
     return { { "Into your plugin", m_style.pre },
              { "Output peak " + juce::String (peakDb, 1).replace ("-", kMinus) + " dBFS"
@@ -467,7 +469,7 @@ ViewTheme::Summary OscilloscopeView::summary() const
         return { m_moment.hasAudio() && ! m_moment.aligned() ? juce::String ("Lining up Pre and Post first")
                                                              : idleMessage() };
 
-    const juce::String outPk (juce::Decibels::gainToDecibels (m_moment.shapePost().peak, -90.0f), 1);
+    const juce::String outPk (juce::Decibels::gainToDecibels (m_moment.shapePost().peak, kSilentPeakDb), 1);
     // With music, a snapshot is a few random milliseconds; a steady tone makes
     // any change to the shape unmistakable, so say so until the tone is on.
     const juce::String advice = m_toneOn ? juce::String()
@@ -484,7 +486,7 @@ ViewTheme::Summary OscilloscopeView::summary() const
                  "Output peak", outPk, "dBFS" };
 
     using scope::analysis::ShapeChange;
-    const float levelDb = (m_moment.shapePre().rms > 1.0e-6f && m_moment.shapePost().rms > 1.0e-6f)
+    const float levelDb = (m_moment.shapePre().rms > kAudibleRms && m_moment.shapePost().rms > kAudibleRms)
                         ? 20.0f * std::log10 (m_moment.shapePost().rms / m_moment.shapePre().rms) : 0.0f;
     juce::String head;
     switch (scope::analysis::classifyShape (m_moment.shapePre(), m_moment.shapePost()))

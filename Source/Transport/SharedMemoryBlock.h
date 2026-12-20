@@ -89,6 +89,13 @@ inline juce::String segmentNameFor (uint32_t layoutVersion)
 // A Pre or Post whose heartbeat is older than this has stopped.
 inline constexpr uint32_t kHeartbeatTimeoutMs = 500;
 
+// Pre shows Post as connected while Post's heartbeat is newer than this:
+// longer than kHeartbeatTimeoutMs, so the readout lags a stop by up to a second.
+inline constexpr uint32_t kPostConnectedMs = 1000;
+
+// Post warns of a second Pre while one was turned away within this.
+inline constexpr uint32_t kPreConflictWindowMs = 1000;
+
 // The EQ Curve's noise level, peak dBFS. The default is today's fixed level
 // (peak 0.25); Pre keeps any other to the range, and plays the default for
 // one that isn't a number.

@@ -19,6 +19,8 @@
 */
 #pragma once
 
+#include "Dsp/Constants.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -56,10 +58,9 @@ namespace loudness
     // BS.1770's two K-weighting stages for `sampleRate`.
     inline void kWeighting (double sampleRate, Biquad& shelf, Biquad& highPass)
     {
-        constexpr double pi = 3.14159265358979323846;
         {
             const double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
-            const double K  = std::tan (pi * f0 / sampleRate);
+            const double K  = std::tan (math::kPi * f0 / sampleRate);
             const double Vh = std::pow (10.0, G / 20.0);
             const double Vb = std::pow (Vh, 0.4996667741545416);
             const double a0 = 1.0 + K / Q + K * K;
@@ -71,7 +72,7 @@ namespace loudness
         }
         {
             const double f0 = 38.13547087602444, Q = 0.5003270373238773;
-            const double K  = std::tan (pi * f0 / sampleRate);
+            const double K  = std::tan (math::kPi * f0 / sampleRate);
             const double a0 = 1.0 + K / Q + K * K;
             highPass.b0 = 1.0;
             highPass.b1 = -2.0;

@@ -48,6 +48,7 @@ public:
     static constexpr float kBinW  = 0.5f;
     static constexpr int   kBins  = 201;
     static constexpr int   kWin48k = 2048;   // RMS window at 48 kHz (42.7 ms); as long at other rates
+    static constexpr double kWinRate = 48000.0;   // the rate kWin48k is counted at
 
     enum Curve { AllWindows, Rising, Falling, kCurves };
 
@@ -60,7 +61,7 @@ public:
     // Before audio (prepareToPlay): the window's length at this rate.
     void prepare (double sampleRate)
     {
-        m_win = sampleRate > 0.0 ? juce::jmax (256, (int) std::lround (kWin48k * sampleRate / 48000.0)) : kWin48k;
+        m_win = sampleRate > 0.0 ? juce::jmax (256, (int) std::lround (kWin48k * sampleRate / kWinRate)) : kWin48k;
         reset();
         restartWindows();
     }

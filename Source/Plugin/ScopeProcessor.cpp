@@ -26,17 +26,24 @@
 
 namespace
 {
+// The saved state's role attributes and their values.
+constexpr const char* kRoleAttr     = "role";
+constexpr const char* kAutoRoleAttr = "autoRole";
+constexpr const char* kRolePre      = "pre";
+constexpr const char* kRolePost     = "post";
+constexpr const char* kRoleAuto     = "auto";
+
 uint32_t randomId() { return (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u; }
 
 juce::String settingName (BiltroyScopeProcessor::RoleSetting s)
 {
     switch (s)
     {
-        case BiltroyScopeProcessor::RoleSetting::Pre:  return "pre";
-        case BiltroyScopeProcessor::RoleSetting::Post: return "post";
+        case BiltroyScopeProcessor::RoleSetting::Pre:  return kRolePre;
+        case BiltroyScopeProcessor::RoleSetting::Post: return kRolePost;
         case BiltroyScopeProcessor::RoleSetting::Auto: break;
     }
-    return "auto";
+    return kRoleAuto;
 }
 
 uint32_t thisProcess()
@@ -379,7 +386,7 @@ void BiltroyScopeProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     juce::XmlElement root (kStateTag);
     root.setAttribute ("version", kStateVersion);
-    root.setAttribute ("role", settingName (roleSetting()));
+    root.setAttribute (kRoleAttr, settingName (roleSetting()));
     // What Auto acts as, so a project reopens with the roles it had. Not
     // while set by hand (Auto's role then only reflects the other Scope's
     // choice) or idle (a stale role). Before it has a role (never
@@ -388,7 +395,7 @@ void BiltroyScopeProcessor::getStateInformation (juce::MemoryBlock& dest)
     if (autoRole == scope::Role::Unknown && ! m_detect.isConflicted()) autoRole = m_detect.savedRole();
     if (roleSetting() == RoleSetting::Auto && ! m_detect.isIdle()
         && (autoRole == scope::Role::Pre || autoRole == scope::Role::Post))
-        root.setAttribute ("autoRole", autoRole == scope::Role::Pre ? "pre" : "post");
+        root.setAttribute (kAutoRoleAttr, autoRole == scope::Role::Pre ? kRolePre : kRolePost);
     for (auto [tag, inner] : { std::pair<const char*, juce::AudioProcessor*> { "Pre",  m_pre.get() },
                                std::pair<const char*, juce::AudioProcessor*> { "Post", m_post.get() } })
     {
@@ -405,11 +412,11 @@ void BiltroyScopeProcessor::setStateInformation (const void* data, int size)
     const auto xml = getXmlFromBinary (data, size);
     if (xml == nullptr || ! xml->hasTagName (kStateTag)) return;
 
-    const auto role = xml->getStringAttribute ("role", "auto");
-    setRoleSetting (role == "pre" ? RoleSetting::Pre : role == "post" ? RoleSetting::Post : RoleSetting::Auto);
-    const auto autoRole = xml->getStringAttribute ("autoRole");
-    if (autoRole == "pre")  m_detect.preferRole (scope::Role::Pre);
-    if (autoRole == "post") m_detect.preferRole (scope::Role::Post);
+    const auto role = xml->getStringAttribute (kRoleAttr, kRoleAuto);
+    setRoleSetting (role == kRolePre ? RoleSetting::Pre : role == kRolePost ? RoleSetting::Post : RoleSetting::Auto);
+    const auto autoRole = xml->getStringAttribute (kAutoRoleAttr);
+    if (autoRole == kRolePre)  m_detect.preferRole (scope::Role::Pre);
+    if (autoRole == kRolePost) m_detect.preferRole (scope::Role::Post);
 
     for (auto [tag, inner] : { std::pair<const char*, juce::AudioProcessor*> { "Pre",  m_pre.get() },
                                std::pair<const char*, juce::AudioProcessor*> { "Post", m_post.get() } })

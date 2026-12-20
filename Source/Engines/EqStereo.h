@@ -239,14 +239,14 @@ namespace scope
             return true;
         }
 
-        static float dbOf (C h) { return (float) (20.0 * std::log10 (juce::jmax (std::abs (h), 1.0e-9))); }
+        static float dbOf (C h) { return (float) (20.0 * std::log10 (juce::jmax (std::abs (h), kEqMagFloor))); }
 
         // Bin k of the curves from its response H (ok: H was solved).
         static void writeBin (const Spectra& s, bool ok, const C H[2][2], int k, Result& out)
         {
             for (int i = 0; i < 2; ++i)
             {
-                out.magDb[i][(size_t) k] = ok ? dbOf (H[i][i]) : -120.0f;
+                out.magDb[i][(size_t) k] = ok ? dbOf (H[i][i]) : kNoDataDb;
                 out.phase[i][(size_t) k] = ok ? (float) std::arg (H[i][i]) : 0.0f;
                 // Multiple coherence of output i: the share of its power the two
                 // inputs explain, h·Sxx·hᴴ / Syy = Re Σ_j Syx[i][j]·conj(H[i][j]) / Syy.
@@ -254,8 +254,8 @@ namespace scope
                 const double ex = (s.syx[i][0] * std::conj (H[i][0]) + s.syx[i][1] * std::conj (H[i][1])).real();
                 out.coh[i][(size_t) k] = (ok && yy > 1.0e-30) ? (float) juce::jlimit (0.0, 1.0, ex / yy) : 0.0f;
             }
-            out.xtalkDb[0][(size_t) k] = ok ? dbOf (H[1][0]) : -120.0f;
-            out.xtalkDb[1][(size_t) k] = ok ? dbOf (H[0][1]) : -120.0f;
+            out.xtalkDb[0][(size_t) k] = ok ? dbOf (H[1][0]) : kNoDataDb;
+            out.xtalkDb[1][(size_t) k] = ok ? dbOf (H[0][1]) : kNoDataDb;
         }
 
         // One frame of Pre L/R and Post L/R into the spectral matrices: EQ worker
@@ -266,7 +266,6 @@ namespace scope
             for (int c = 0; c < 4; ++c)
                 if (! allValid (frame[c], (size_t) m_frame.size())) return;
             m_worker.countFrame();
-            constexpr double kDecay = 0.9;         // as EqMono
             const int N = m_frame.size(), bins = m_frame.bins();
             {
                 for (int c = 0; c < 4; ++c)
@@ -289,20 +288,19 @@ namespace scope
                     for (int a = 0; a < 2; ++a)
                         for (int b = 0; b < 2; ++b)
                         {
-                            auto upd = [&] (std::vector<C>& v, C s) { v[(size_t) k] = v[(size_t) k] * kDecay + s * (1.0 - kDecay); };
+                            auto upd = [&] (std::vector<C>& v, C s) { v[(size_t) k] = v[(size_t) k] * kEqDecay + s * (1.0 - kEqDecay); };
                             upd (m_mimo.sxx[a][b], x[a] * std::conj (x[b]));
                             upd (m_mimo.syx[a][b], y[a] * std::conj (x[b]));
                             upd (m_mimo.syy[a][b], y[a] * std::conj (y[b]));
                         }
                 }
-                m_frames = juce::jmin (m_frames + 1, 1 << 20);
+                m_frames = juce::jmin (m_frames + 1, kFrameCountCap);
 
                 // Bulk latency (PHAT, as EqMono), from whichever of the four
                 // paths correlates best: summing the direct paths cancels on a plugin
-                // that flips one channel, encodes M/S or swaps L and R. Every frame
-                // until the first estimate, then every eighth.
+                // that flips one channel, encodes M/S or swaps L and R. When latencyDue().
                 // conj: phatLatency takes conj(Pre)·Post, the mono engine's convention.
-                if (m_frames <= 8 || m_frames % 8 == 0)
+                if (latencyDue (m_frames))
                 {
                     float bestPeak = -1.0f;
                     for (int path = 0; path < 4; ++path)

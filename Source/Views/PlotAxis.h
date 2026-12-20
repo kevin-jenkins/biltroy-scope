@@ -16,6 +16,10 @@
 
 namespace scope::plot
 {
+// The audio band a frequency plot spans, and the ticks its fixed axis labels.
+inline constexpr double kAudioLoHz = 20.0, kAudioHiHz = 20000.0;
+inline constexpr double kFreqTicksHz[] = { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 };
+
 enum class Scale { Linear, Log };
 
 struct Axis
@@ -29,7 +33,7 @@ struct Axis
 
     static Axis linear (double lo, double hi) { return { Scale::Linear, lo, hi }; }
     static Axis log    (double lo, double hi) { return { Scale::Log,    lo, hi }; }
-    static Axis frequency()                   { return log (20.0, 20000.0); }
+    static Axis frequency()                   { return log (kAudioLoHz, kAudioHiHz); }
 
     // A usable range: finite, not empty, and above zero on a log axis.
     // How far past its ends an unclamped axis maps, in lengths of it: far

@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include "Dsp/Constants.h"
 #include "Dsp/Fft.h"
 #include "Lag.h"
 
@@ -23,6 +24,9 @@
 
 namespace scope::analysis
 {
+    // A band edge within rounding of a bin's center takes that bin in.
+    inline constexpr double kBinEdgeSlack = 1.0e-9;
+
     //==========================================================================
     // Gain reduction of an already delay-aligned Pre / Post stretch, measured as
     // RMS over consecutive windows (so a sub-millisecond residual skew can't
@@ -154,10 +158,10 @@ namespace scope::analysis
     // median is what the plugin does.
     inline float medianCrosstalkDb (const float* xtalkDb, int n, double sampleRate)
     {
-        if (n <= 0 || sampleRate <= 0.0) return -120.0f;
+        if (n <= 0 || sampleRate <= 0.0) return kNoDataDb;
         const int lo = std::max (1, (int) std::lround (100.0 * n / sampleRate));
         const int hi = std::min (n / 2, (int) std::lround (std::min (10000.0, 0.45 * sampleRate) * n / sampleRate));
-        if (hi < lo) return -120.0f;
+        if (hi < lo) return kNoDataDb;
         std::vector<float> v (xtalkDb + lo, xtalkDb + hi + 1);
         std::nth_element (v.begin(), v.begin() + (long) (v.size() / 2), v.end());
         return v[v.size() / 2];
@@ -204,8 +208,8 @@ namespace scope::analysis
         const double binW = sampleRate / n;
         long k = std::lround (hz / binW);
         if ((k & 1) == 0) k += (hz / binW >= (double) k) ? 1 : -1;
-        long kLo = std::max (1L, (long) std::ceil (loHz / binW - 1.0e-9));
-        long kHi = std::min ((long) (n / 2 - 1), (long) std::floor (hiHz / binW + 1.0e-9));
+        long kLo = std::max (1L, (long) std::ceil (loHz / binW - kBinEdgeSlack));
+        long kHi = std::min ((long) (n / 2 - 1), (long) std::floor (hiHz / binW + kBinEdgeSlack));
         if ((kLo & 1) == 0) ++kLo;                                 // lowest odd bin >= loHz
         if ((kHi & 1) == 0) --kHi;                                 // highest odd bin <= hiHz
         if (kLo <= kHi) k = std::max (kLo, std::min (k, kHi));
@@ -230,13 +234,12 @@ namespace scope::analysis
     inline void blackmanHarris7 (std::vector<double>& w, int n)
     {
         const double* a = kBh7;
-        constexpr double twoPi = 6.283185307179586476925;
         w.assign ((size_t) n, 0.0);
         for (int i = 0; i < n; ++i)
         {
             double v = 0.0, sign = 1.0;
             for (int t = 0; t < 7; ++t, sign = -sign)
-                v += sign * a[t] * std::cos (twoPi * t * i / n);
+                v += sign * a[t] * std::cos (math::kTwoPi * t * i / n);
             w[(size_t) i] = v;
         }
     }

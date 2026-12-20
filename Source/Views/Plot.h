@@ -159,6 +159,7 @@ public:
     void drawCursorLine (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
     // The dots alone, for a view that places them itself.
     void drawCursorDots (juce::Graphics&, float cx, const std::vector<CursorDot>&) const;
+    static constexpr float kFixedCursorBoxW = 104.0f;   // boxW for a box not sized to its text
     juce::Rectangle<float> drawCursorBox (juce::Graphics&, float cx, float top, float boxW,
                                           const juce::StringArray& rows, bool locked, float flipRight) const;
     static juce::Rectangle<float> cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight, float left);
