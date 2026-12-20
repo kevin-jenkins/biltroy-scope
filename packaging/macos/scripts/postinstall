@@ -1,44 +1,63 @@
 #!/bin/bash
 # Runs as root after the Audio Unit component installs. macOS keeps what it
-# learned about each AU (its registration and sandbox safety) in a per-user
-# cache, so an upgrade can still look like the old Scope: GarageBand then asks
-# to lower its security for a Scope that no longer needs it. Make macOS read
-# Scope again, for the user at the console:
+# learned about each AU (its registration and sandbox safety) per user, so an
+# upgrade can still look like the old Scope: GarageBand then asks to lower its
+# security for a Scope that no longer needs it. Make macOS read Scope again for
+# every user who may have cached it: the user at the console, and anyone else
+# logged in (Fast User Switching, or an install from the login window), found
+# by the AudioComponentRegistrar each of them runs. For each one, as them:
 #   - stop their AudioComponentRegistrar, which macOS restarts on demand;
-#   - clear their AU cache, which it rebuilds at the next scan.
-# Nothing here may fail the install: no console user, no registrar running or
-# no cache are all fine, so the script always exits 0.
+#   - clear their AU cache, which macOS rebuilds at the next scan.
+# Nothing here may fail the install: nobody logged in, no registrar running or
+# no cache are all fine, so the script always exits 0. Each user's outcome goes
+# to the install log (/var/log/install.log).
 
-# The user at the console, as macOS's own installers find them. Nobody logged
-# in (a remote or command-line install) shows as root or loginwindow.
+readonly CACHE_DIR='Library/Caches/AudioUnitCache'
+
+# The user at the console. Nobody (a login window or a command-line install)
+# shows as root or loginwindow, which the filter below drops.
 console_user() {
   stat -f%Su /dev/console 2>/dev/null
 }
 
-# Run a command as that user, in their login session.
-as_user() {
-  local user="$1" uid
-  shift
-  uid="$(id -u "$user" 2>/dev/null)" || return 1
-  launchctl asuser "$uid" sudo -u "$user" "$@"
+# The owners of running AudioComponentRegistrar processes: the logged-in users.
+registrar_owners() {
+  ps -axo user=,comm= 2>/dev/null | awk '$2 ~ /AudioComponentRegistrar$/ { print $1 }'
 }
 
-refresh_au_cache() {
-  local user="$1" home
-  home="$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
-  as_user "$user" killall -9 AudioComponentRegistrar >/dev/null 2>&1
-  if [ -n "$home" ] && [ -d "$home/Library/Caches/AudioUnitCache" ]; then
-    as_user "$user" rm -rf "$home/Library/Caches/AudioUnitCache" >/dev/null 2>&1
+# Real users only: no root, no login window, no _system accounts.
+users_to_refresh() {
+  { console_user; registrar_owners; } | grep -vE '^(root|loginwindow|_.*)?$' | sort -u
+}
+
+# Stop the user's registrar and clear their cache, as them, in their session.
+# Their own $HOME (sudo -H) finds the cache wherever their home is, spaces and
+# network accounts included.
+refresh_user() {
+  local user="$1" uid
+  if ! uid="$(id -u "$user" 2>/dev/null)"; then
+    echo "Biltroy Scope: no user $user; AU cache left as is"
+    return 0
+  fi
+  launchctl asuser "$uid" sudo -u "$user" killall -9 AudioComponentRegistrar >/dev/null 2>&1
+  if launchctl asuser "$uid" sudo -u "$user" -H /bin/sh -c \
+       "rm -rf \"\$HOME/$CACHE_DIR\" && [ ! -e \"\$HOME/$CACHE_DIR\" ]" >/dev/null 2>&1; then
+    echo "Biltroy Scope: AU registration refreshed for $user"
+  else
+    echo "Biltroy Scope: could not clear the AU cache for $user"
   fi
 }
 
 main() {
-  local user
-  user="$(console_user)"
-  case "$user" in
-    ""|root|loginwindow|_mbsetupuser) echo "Biltroy Scope: no user at the console; AU cache left as is" ;;
-    *) refresh_au_cache "$user"; echo "Biltroy Scope: AU registration refreshed for $user" ;;
-  esac
+  local users user
+  users="$(users_to_refresh)"
+  if [ -z "$users" ]; then
+    echo "Biltroy Scope: nobody logged in; AU cache left as is"
+    return 0
+  fi
+  while IFS= read -r user; do
+    refresh_user "$user"
+  done <<< "$users"
   return 0
 }
 
