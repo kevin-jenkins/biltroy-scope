@@ -597,9 +597,11 @@ ViewTheme::Summary StereoView::summary() const
 
     const float monoDrop = m_st.monoLossPre - m_st.monoLossPost;   // extra dB lost when summed
     if (m_st.bbCorrPost < 0.0f || (m_st.monoLossPost < -3.0f && monoDrop > 1.0f))
-        return { s + "  -  careful: loses " + juce::String (-m_st.monoLossPost, 1)
-                   + " dB when played in mono", true, "Width change", hero, hero.isEmpty() ? "" : "dB" };
-    return { s + "  -  safe in mono", false, "Width change", hero, hero.isEmpty() ? "" : "dB" };
+        return ViewTheme::Summary { s + "  -  careful: loses " + juce::String (-m_st.monoLossPost, 1) + " dB in mono",
+                                    true, "Width change", hero, hero.isEmpty() ? "" : "dB" }
+            .about (help::Topic::stereoMonoLoss).then (help::next::kNarrowOrPhase);
+    return ViewTheme::Summary { s + "  -  safe in mono", false, "Width change", hero, hero.isEmpty() ? "" : "dB" }
+        .about (help::Topic::stereoSafe);
 }
 
 //==============================================================================

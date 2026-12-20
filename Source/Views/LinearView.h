@@ -27,11 +27,16 @@
 // controls in the window's look. The view draws and forwards input only.
 //==============================================================================
 class LinearView : public juce::Component,
+                   public juce::TooltipClient,
                    public scope::exporting::Source,
                    public MeasureControl
 {
 public:
     explicit LinearView (PostProcessor& p);
+    // Over the level panel's legend while a curve shows: why parts of it are
+    // faint (low coherence).
+    juce::String getTooltip() override { return m_terms.tipAt (getMouseXYRelative().toFloat()); }
+    const help::TermSpots& termsForTest() const { return m_terms; }
     void paint   (juce::Graphics& g) override;
     // Frequency, then each curve's level change, phase and coherence (and stored ones).
     scope::exporting::Table exportTable() const override;
@@ -186,6 +191,8 @@ public:
     scope::plot::Axis magAxisForTest() const;
 
 private:
+    // A curve within this of 0 dB everywhere reads as flat (dB).
+    static constexpr float kFlatDb = 0.5f;
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;
@@ -315,6 +322,7 @@ private:
     Curve  m_curve[2];                         // [1] used in two-curve mode only
     int    m_curves = CurvesOne;               // the noise measurement's curves (kept while by level)
     bool   m_byLevel = false;
+    mutable help::TermSpots m_terms;   // what the last paint can explain on hover
     scope::DriveFamilyResult m_family;           // by level: the last read
     uint32_t m_familyGen = 0xffffffffu;
     float  m_progress = 0.0f;                  // the sweep's, while by level

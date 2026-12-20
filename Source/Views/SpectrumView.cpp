@@ -750,16 +750,17 @@ ViewTheme::Summary SpectrumView::summary() const
     if (parts.isEmpty())
     {
         if (addedText.isNotEmpty())
-            return { addedText, false, "Biggest change", hero, unit };
+            return ViewTheme::Summary { addedText, false, "Biggest change", hero, unit }.about (help::Topic::toneAdded);
         if (! anyValid && ! quiet.isEmpty())
-            return { "Too little " + chan + " going in to compare  -  " + quiet.joinIntoString (", "),
-                     false, "Biggest change", hero, unit };
-        return { "No real change to the tone  -  every band within 1 dB", false, "Biggest change", hero, unit };
+            return ViewTheme::Summary { "Too little " + chan + " going in to compare  -  " + quiet.joinIntoString (", "),
+                                        false, "Biggest change", hero, unit }.about (help::Topic::toneTooQuiet);
+        return ViewTheme::Summary { "No real change to the tone  -  every band within 1 dB, subtle on a mix",
+                                    false, "Biggest change", hero, unit }.about (help::Topic::toneSame);
     }
     juce::String text = "Tone change:  " + parts.joinIntoString (",  ");
     if (addedText.isNotEmpty())
         text << ";  " << addedText.substring (0, 1).toLowerCase() << addedText.substring (1);
-    return { text, false, "Biggest change", hero, unit };
+    return ViewTheme::Summary { text, false, "Biggest change", hero, unit }.about (help::Topic::toneChanged);
 }
 
 //==============================================================================

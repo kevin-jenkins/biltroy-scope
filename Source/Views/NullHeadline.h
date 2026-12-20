@@ -9,6 +9,7 @@
 
 #include <JuceHeader.h>
 #include "Engines/Null.h"
+#include "Post/HelpText.h"
 
 namespace scope
 {
@@ -21,6 +22,7 @@ struct NullHeadline
     juce::String text;
     bool   hasDepth = false;
     double depthDb  = 0.0;
+    help::Topic topic = help::Topic::none;   // what "What does this mean?" explains
 };
 
 static constexpr double kNullIdenticalDb = -90.0;
@@ -50,6 +52,7 @@ inline NullHeadline nullHeadline (const NullEngine::Result& r)
     if (r.nullDepthDb <= kNullIdenticalDb)
     {
         h.text = "Nulls to " + num + "  -  Post is identical to Pre" + after;
+        h.topic = help::Topic::nullDeep;
         return h;
     }
     // Where the plugin changes the sound most: the shallowest band.
@@ -61,11 +64,20 @@ inline NullHeadline nullHeadline (const NullEngine::Result& r)
                                             + " (" + juce::String (juce::roundToInt (r.bandDepthDb[(size_t) worst])) + " dB)"
                                           : juce::String();
     if (r.nullDepthDb <= kNullTransparentDb)
-        h.text = "Nulls to " + num + "  -  practically no change" + after;
+    {
+        h.text = "Nulls to " + num + "  -  practically no change, unlikely to be heard on a mix" + after;
+        h.topic = help::Topic::nullDeep;
+    }
     else if (r.nullDepthDb <= kNullSubtleDb)
+    {
         h.text = "Nulls to " + num + "  -  a small change" + after + where;
+        h.topic = help::Topic::nullSmall;
+    }
     else
+    {
         h.text = "Nulls only to " + num + "  -  the plugin clearly changes the sound" + after + where;
+        h.topic = help::Topic::nullClear;
+    }
     return h;
 }
 

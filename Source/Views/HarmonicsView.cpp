@@ -102,8 +102,8 @@ HarmonicsView::HarmonicsView (PostProcessor& p)
     {
         auto& btn = m_bandBtn[(size_t) b];
         btn.setButtonText (bandLabel (b));
-        btn.setTooltip (juce::String ("THD+N band ") + scope::analysis::kThdnBands[b].name
-                        + ": the noise and distortion counted are those inside it");
+        btn.setTooltip (help::withTermTips (juce::String ("THD+N band ") + scope::analysis::kThdnBands[b].name
+                                            + ": the noise and distortion counted are those inside it"));
         btn.setClickingTogglesState (true);
         btn.setRadioGroupId (7301);
         btn.setConnectedEdges ((b > 0 ? juce::Button::ConnectedOnLeft : 0)
@@ -593,6 +593,7 @@ void HarmonicsView::drawBarLabels (juce::Graphics& g, const scope::plot::Plot& p
         if (l.onPanel) p.drawFrostedPanel (g, l.box);
         g.setColour (l.h == kAliasCol ? m_style.warn : m_style.legendText);
         g.drawText (l.text, l.box, juce::Justification::centred, false);
+        help::markTerms (g, m_terms, m_style.tickFont, l.text, l.box, juce::Justification::centred);
     }
 }
 
@@ -721,6 +722,7 @@ void HarmonicsView::drawHover (juce::Graphics& g, const scope::plot::Plot& p) co
 //──────────────────────────────────────────────────────────────────────────────
 void HarmonicsView::paint (juce::Graphics& g)
 {
+    m_terms.clear();
     g.fillAll (m_style.background);
     if (m_scanMode)
     {
@@ -819,6 +821,7 @@ void HarmonicsView::drawSectionTitle (juce::Graphics& g, Column col, int y, cons
     g.setFont (m_style.legendFont);
     g.setColour (m_style.legendText);
     g.drawText (title, col.lx, y, col.rx - col.lx, 12, juce::Justification::centredLeft);
+    help::markTerms (g, m_terms, m_style.legendFont, title, juce::Rectangle<int> (col.lx, y, col.rx - col.lx, 12).toFloat());
 }
 
 // A "Pre" or "Post" label with its reading right-aligned.
@@ -830,7 +833,9 @@ void HarmonicsView::drawReadoutRow (juce::Graphics& g, Column col, int y, const 
     g.drawText (label, col.lx, y, kLabelW, 12, juce::Justification::centredLeft);
     g.setFont (readoutValueFont (m_style));
     g.setColour (colour);
-    g.drawText (value, col.lx + valueX, y - 1, col.rx - col.lx - valueX, 14, juce::Justification::centredRight);
+    const juce::Rectangle<int> box (col.lx + valueX, y - 1, col.rx - col.lx - valueX, 14);
+    g.drawText (value, box, juce::Justification::centredRight);
+    help::markTerms (g, m_terms, readoutValueFont (m_style), value, box.toFloat(), juce::Justification::centredRight);
 }
 
 void HarmonicsView::drawReadouts (juce::Graphics& g, const scope::plot::Plot& p) const
@@ -895,10 +900,12 @@ int HarmonicsView::drawPairRow (juce::Graphics& g, Column col, int y, const juce
     g.drawText (label, lx, y, 40, 12, juce::Justification::centredLeft);
     g.setColour (m_style.pre);
     g.drawText (pre,  lx + 42, y, 40, 12, juce::Justification::centredLeft);
+    help::markTerms (g, m_terms, m_style.legendFont, pre, juce::Rectangle<int> (lx + 42, y, 40, 12).toFloat());
     g.setColour (m_style.legendText);
     g.drawText ("/",  lx + 82, y, 8, 12, juce::Justification::centred);
     g.setColour (m_style.post);
     g.drawText (post, lx + 92, y, 40, 12, juce::Justification::centredLeft);
+    help::markTerms (g, m_terms, m_style.legendFont, post, juce::Rectangle<int> (lx + 92, y, 40, 12).toFloat());
     return y + kReadoutRowH;
 }
 
@@ -924,13 +931,18 @@ void HarmonicsView::drawFloorRow (juce::Graphics& g, Column col, int y) const
 
 ViewTheme::Summary HarmonicsView::summary() const
 {
-    if (m_scanMode) return scanSummary();
+    if (m_scanMode)
+    {
+        const auto s = scanSummary();
+        return s.topic == help::Topic::none ? s.about (help::Topic::aliasScan) : s;
+    }
     if (! m_toneActive && ! m_harmonicsPaused)
         return { juce::String (Names::kStartToneNow) + "  -  Pre plays a pure tone through your plugin." };
     if (m_res.frames == 0)
         return { "Measuring...  the first reading takes about a second." };
     if (! postRead())
-        return { "Can't measure  -  the tone isn't coming through your plugin clearly" };
+        return ViewTheme::Summary { "Can't measure  -  the tone isn't coming through your plugin clearly" }
+            .about (help::Topic::harmonicsNoTone).then (help::next::kCheckPasses);
 
     const float added = thdPost() - (preRead() ? thdPre() : 0.0f);
     const auto hero = heroThd (thdPost());
@@ -939,11 +951,13 @@ ViewTheme::Summary HarmonicsView::summary() const
     const juce::String aliasNote = aliasVerdictText();
     const juce::String aliasing = aliasNote.isNotEmpty() ? "  -  " + aliasNote : juce::String();
     const bool warn = audibleAlias().level == scope::analysis::AliasAudibility::LikelyAudible;
+    const juce::String next = warn ? juce::String (help::next::kTryOversampling) : juce::String();
     if (thdPost() < 0.01f || added < 0.005f)
-        return { aliasNote.isNotEmpty()   ? "No harmonics added in band, but it aliases" + aliasing
-               : m_res.post.aliasBlind    ? "No harmonics added in band  -  " + blindAdvice()
-                                          : juce::String ("Clean  -  no measurable harmonics added"),
-                 warn, "Distortion", hero.value, hero.unit };
+        return ViewTheme::Summary { aliasNote.isNotEmpty()   ? "No harmonics added in band, but it aliases" + aliasing
+                                  : m_res.post.aliasBlind    ? "No harmonics added in band  -  " + blindAdvice()
+                                                             : juce::String ("Clean  -  no measurable harmonics added"),
+                                    warn, "Distortion", hero.value, hero.unit }
+            .about (aliasNote.isNotEmpty() ? help::Topic::harmonicsAliasing : help::Topic::harmonicsClean).then (next);
 
     int dom = 1;                                 // loudest of H2..H8 at the output
     for (int h = 2; h < kNumH; ++h)
@@ -951,10 +965,16 @@ ViewTheme::Summary HarmonicsView::summary() const
     const int n = dom + 1;
     const juce::String which = n == 2 ? juce::String ("2nd") : n == 3 ? juce::String ("3rd")
                                                              : juce::String (n) + "th";
-    const juce::String flavour = (n % 2 == 0) ? "even - smooth, warm" : "odd - edgier, brighter";
+    const bool even = n % 2 == 0;
+    // Under kSubtleThdPct, how much it adds means more to a mix than which.
+    const juce::String flavour = juce::String (even ? "even - smooth, warm" : "odd - edgier, brighter")
+                               + (thdPost() < kSubtleThdPct ? ", usually subtle under 1%" : "");
     // A warning says itself alone: beside the flavour it wouldn't fit the line.
-    const juce::String rest = audibleAlias().warns() ? aliasNote : flavour + aliasing;
-    return { "Adds mostly the " + juce::String (which) + " harmonic  -  " + rest, warn, "Distortion", hero.value, hero.unit };
+    const bool aliasWarns = audibleAlias().warns();
+    const juce::String rest = aliasWarns ? aliasNote : flavour + aliasing;
+    const auto topic = aliasWarns ? help::Topic::harmonicsAliasing : even ? help::Topic::harmonicsEven : help::Topic::harmonicsOdd;
+    return ViewTheme::Summary { "Adds mostly the " + juce::String (which) + " harmonic  -  " + rest, warn, "Distortion", hero.value, hero.unit }
+        .about (topic).then (next);
 }
 
 //==============================================================================
@@ -1193,9 +1213,10 @@ void HarmonicsView::drawScanSteps (juce::Graphics& g, const scope::plot::Plot& p
             // Can't be read: said on the floor, under where a reading would be.
             g.setFont (m_style.legendFont);
             g.setColour (m_style.legendText);
-            g.drawText (s.state == as::StepState::Blind ? "n/a" : "---",
-                        juce::Rectangle<float> (30.0f, 14.0f).withCentre ({ x, p.rect().getBottom() - 10.0f }),
-                        juce::Justification::centred, false);
+            const juce::String said (s.state == as::StepState::Blind ? "n/a" : "---");
+            const auto box = juce::Rectangle<float> (30.0f, 14.0f).withCentre ({ x, p.rect().getBottom() - 10.0f });
+            g.drawText (said, box, juce::Justification::centred, false);
+            help::markTerms (g, m_terms, m_style.legendFont, said, box, juce::Justification::centred);
         }
     }
 }
@@ -1260,7 +1281,8 @@ ViewTheme::Summary HarmonicsView::scanSummary() const
         const auto any = [&steps] (as::StepState st)
             { return std::any_of (steps.begin(), steps.end(), [st] (const as::Step& s) { return s.state == st; }); };
         if (any (as::StepState::NoTone))
-            return { v.text + "  -  the tone isn't coming through your plugin clearly" };
+            return ViewTheme::Summary { v.text + "  -  the tone isn't coming through your plugin clearly" }
+                .about (help::Topic::harmonicsNoTone).then (help::next::kCheckPasses);
         if (any (as::StepState::Blind))
             return { v.text + "  -  where the tone came through, its folds landed on harmonics (n/a)" };
         return { v.text + "  -  no clean reading of the tone came in time; check that Pre is playing it and your plugin passes it" };

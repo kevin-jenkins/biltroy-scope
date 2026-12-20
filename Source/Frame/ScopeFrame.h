@@ -27,6 +27,7 @@
 #include "FrameTab.h"
 #include "MeasureButton.h"
 #include "FrameText.h"
+#include "ScopeExplain.h"
 
 namespace scope
 {
@@ -98,9 +99,15 @@ public:
     AboutButton&                 aboutButtonForTest()        { return *m_infoBtn; }
     ScopeAbout&                  aboutForTest()              { return *m_about; }
     void                         tickForTest()               { timerCallback(); }
+    void                         followVerdictForTest()      { followVerdict(); }
     // How often a tick found the frame changed and repainted for it.
     int                          frameChangesForTest() const { return m_frameChanges; }
     void                         showAboutForTest (bool on);
+    HeadlineHelp&                headlineHelpForTest()       { return m_headlineHelp; }
+    ScopeExplain&                explainForTest()            { return m_explain; }
+    juce::TooltipWindow&         tooltipWindowForTest()      { return *m_tooltips; }
+    // The jargon the headline drew, where it drew it (frame coordinates).
+    const help::TermSpots&       headlineTermsForTest() const { return m_headlineTerms; }
     // The update check's answer shown again, as when the check ends.
     void                         refreshUpdateForTest()      { refreshUpdate(); }
     update::Checker&             updateCheckerForTest()      { return *m_updates; }
@@ -127,6 +134,7 @@ private:
     void addBeforeAfter();
     void wireEdits();
     void addAboutButton();
+    void addHelp();   // "What does this mean?" and the tooltips
     void addSnapshotAndCpu();
     void addAbout();
     void addAboutInfo();
@@ -136,6 +144,7 @@ private:
     void updateCheckFinished() override { refreshUpdate(); }
 
     void timerCallback() override;
+    void followVerdict();
     void userPaletteChanged() override { applyPalette (UserSettings::paletteName()); }
     void applyPalette (const juce::String& name);   // every tab, and About's choice
     void componentVisibilityChanged (juce::Component&) override;
@@ -159,8 +168,16 @@ private:
     void updateSetupWarning();
     void paintTitleBar (juce::Graphics&);
     void paintHeadline (juce::Graphics&, const HeadlineText&);
+    void paintFinding (juce::Graphics&, const juce::String& finding);
+    void markTerms (juce::Graphics&, const juce::Font&, const juce::String&, juce::Rectangle<int> line, float hScale);
+    juce::String headlineTipAt (juce::Point<float> inFrame) const;
     void paintToolbar (juce::Graphics&, const HeadlineText&);
     void paintDock (juce::Graphics&);
+
+    // The finding squeezes to this much of its width before it's cut; the
+    // "?" after it, and its gap; how long the mouse rests before a tooltip.
+    static constexpr float kFindingMinScale = 0.8f;
+    static constexpr int   kHelpMark = 16, kHelpMarkGap = 10, kTooltipDelayMs = 600;
 
     PostProcessor& m_proc;
     ControlsLookAndFeel       m_controlsLaf;   // the tabs' own controls, in the Scope look
@@ -182,6 +199,10 @@ private:
     std::unique_ptr<juce::FileChooser> m_chooser;   // the open Save PNG or Export CSV dialog
     std::unique_ptr<AboutButton> m_infoBtn;
     std::unique_ptr<ScopeAbout>  m_about;
+    HeadlineHelp              m_headlineHelp;    // over the finding and supporting line
+    ScopeExplain              m_explain;         // what the headline means, when asked
+    help::TermSpots           m_headlineTerms;   // the jargon the headline drew, for its tooltips
+    std::unique_ptr<juce::TooltipWindow> m_tooltips;   // shows every control's tooltip
     juce::SharedResourcePointer<update::Checker> m_updates;   // the process's one check
 
     juce::String m_setupWarning;   // a setup problem to fix, or empty

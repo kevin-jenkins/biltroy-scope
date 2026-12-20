@@ -35,6 +35,10 @@ public:
     void saveState (juce::ValueTree& v) const { m_options.saveState (v); }
     void loadState (const juce::ValueTree& v) { m_options.loadState (v); }
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    // A cut's meaning for a mix: firm from kFirmPeakCutDb on peaks, gentle
+    // under kGentleAverageCutDb on average (both turned down, in dB).
+    static constexpr float kFirmPeakCutDb = 6.0f, kGentleAverageCutDb = 3.0f;
+    static juce::String cutMeaning (float averageDb, float peakDb);
     void reset   ();   // clear all accumulated readings and history (keeps the zoom)
     void resetReadings();   // clear the cut readings only (average, peak hold, now); keeps the waveform
     void openOptionsForTest() { m_options.setOpen (true); }

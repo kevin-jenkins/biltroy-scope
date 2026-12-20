@@ -24,10 +24,15 @@
 // segmented control above it. The view draws and forwards input only.
 //==============================================================================
 class HarmonicsView : public juce::Component,
+                      public juce::TooltipClient,
                       public scope::exporting::Source
 {
 public:
     explicit HarmonicsView (PostProcessor& p);
+
+    // Over a word of jargon it drew ("THD+N", "<fl"), that word's line.
+    juce::String getTooltip() override { return m_terms.tipAt (getMouseXYRelative().toFloat()); }
+    const help::TermSpots& termsForTest() const { return m_terms; }
 
     void paint   (juce::Graphics& g) override;
     // Harmonic number, its frequency, then each curve's level below the tone.
@@ -120,6 +125,8 @@ public:
     static constexpr int kAliasRows = 4;   // peaks the hover lists
     // The Alias column's hover adds this while aliasing may be heard.
     static constexpr const char* kOversamplingHint = "Try the plugin's oversampling, if it has one.";
+    // Under this much distortion (%), the headline says it is usually subtle on a mix.
+    static constexpr float kSubtleThdPct = 1.0f;
     static constexpr int kReadoutW = 176;   // the readout column, right of the plot
     static constexpr int kPanelH   = 252;   // its panel: THD, THD+N, harmonics, floor
     // A readout row: its label, then (THD+N's Post row) the "at floor" mark,
@@ -241,6 +248,7 @@ private:
 
     // ── The aliasing scan.
     bool m_scanMode = false;
+    mutable help::TermSpots m_terms;   // the jargon the last paint drew, for its tooltips
     scope::aliasscan::Scan m_scan;
     double m_toneLevelDb = -6.0;
     std::function<double()> m_clock = [] { return juce::Time::getMillisecondCounterHiRes() * 0.001; };   // seconds

@@ -511,7 +511,11 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
     }
     drawPanelCurves (g, p, q);
     m_zoom.drawBand (g, (size_t) panel, p);
-    if (q == QMag) p.drawLegend (g, legend());
+    if (q == QMag)
+    {
+        p.drawLegend (g, legend());
+        if (m_frames > 0) m_terms.add (help::Term::coherence, p.legendBounds (legend()));
+    }
     m_zoom.drawNote (g, (size_t) panel, p, { q == QMag ? p.legendBounds (legend()) : juce::Rectangle<float>() });
 }
 
@@ -752,6 +756,7 @@ juce::Rectangle<float> LinearView::phasePlotRectForTest() const
 
 void LinearView::paint (juce::Graphics& g)
 {
+    m_terms.clear();
     g.fillAll (m_style.background);
     const auto pn = panels();
     drawPanel (g, pn.mag,   m_byLevel ? "Level change at each drive level|magnitude, dB" : "Level change|magnitude, dB",
@@ -917,7 +922,7 @@ ViewTheme::Summary LinearView::unmeasurableSummary (int nCurves, bool silent)
                                   : juce::String (nCurves == 1 ? Names::kCantMapCurve : Names::kCantMapCurves)
                                       + "  -  " + Names::kCurveNotFollowed };
     s.warn = true;
-    return s;
+    return s.about (help::Topic::eqCantMap).then (silent ? help::next::kCheckMuteOrGate : help::next::kLowerDrive);
 }
 
 ViewTheme::Summary LinearView::summary() const
@@ -925,9 +930,9 @@ ViewTheme::Summary LinearView::summary() const
     if (m_byLevel) return levelSummary();
     if (m_curves != CurvesOne && m_proc.isStereoMeasureBlocked())
     {
-        ViewTheme::Summary s { kMonoBusText };
+        ViewTheme::Summary s { Names::kTwoCurvesNeedStereo };
         s.warn = true;
-        return s;
+        return s.then (help::next::kStereoOrOne);
     }
     if (m_frames == 0)
         return { "Press Measure  -  Pre plays noise through your plugin to map its EQ curve." };
@@ -936,8 +941,8 @@ ViewTheme::Summary LinearView::summary() const
     auto describe = [] (const Ext& e)
     {
         juce::StringArray parts;
-        if (e.hiV >=  0.5f) parts.add ("boosts up to " + juce::String (e.hiV, 1) + " dB near " + ViewTheme::fmtHz (e.hiF));
-        if (e.loV <= -0.5f) parts.add ("cuts up to "   + juce::String (-e.loV, 1) + " dB near " + ViewTheme::fmtHz (e.loF));
+        if (e.hiV >=  kFlatDb) parts.add ("boosts up to " + juce::String (e.hiV, 1) + " dB near " + ViewTheme::fmtHz (e.hiF));
+        if (e.loV <= -kFlatDb) parts.add ("cuts up to "   + juce::String (-e.loV, 1) + " dB near " + ViewTheme::fmtHz (e.loF));
         return parts.isEmpty() ? juce::String ("flat  -  within 0.5 dB everywhere") : parts.joinIntoString (",  ");
     };
 
@@ -974,8 +979,8 @@ ViewTheme::Summary LinearView::summary() const
     if (m_latSamples != 0)
         s << "  -  delays audio by " << m_latSamples << " samples";
     const bool boost = best >= 0.0f;
-    return { s, false, boost ? "Biggest boost" : "Biggest cut",
-             ViewTheme::fmtSigned (best), "dB" };
+    return ViewTheme::Summary { s, false, boost ? "Biggest boost" : "Biggest cut", ViewTheme::fmtSigned (best), "dB" }
+        .about (std::abs (best) < kFlatDb ? help::Topic::eqFlat : help::Topic::eqShape);
 }
 
 //==============================================================================
@@ -1254,7 +1259,8 @@ ViewTheme::Summary LinearView::levelSummary() const
         if (m_family.curves[(size_t) i].valid && m_family.curves[(size_t) i].heard) heard.push_back (i);
     const juce::String left = got < n ? "  -  " + juce::String (got) + " of " + juce::String (n) + " levels read" : juce::String();
     if (heard.empty())
-        return { "Nothing heard at any level read  -  a gate shut, or Post isn't after your plugin" + left, true };
+        return ViewTheme::Summary { "Nothing heard at any level read  -  a gate shut, or Post isn't after your plugin" + left, true }
+            .then (help::next::kCheckRouting);
     if (heard.size() == 1)
         return { "Read at " + levelName (m_family.curves[(size_t) heard[0]].levelDb) + left };
 
@@ -1294,14 +1300,15 @@ ViewTheme::Summary LinearView::levelSummary() const
     const double level = (double) (*oHi - *oLo);
     const auto db = [] (double v) { return juce::String (v, 1) + " dB"; };
     if (tone < 0.5 && level < 0.5)
-        return { "The same curve at every level read  -  within 0.5 dB, so the tone doesn't change with level" + left,
-                 false, "Tone spread", juce::String (tone, 1), "dB" };
+        return ViewTheme::Summary { "The same curve at every level read  -  within 0.5 dB, so the tone doesn't change with level" + left,
+                                    false, "Tone spread", juce::String (tone, 1), "dB" }.about (help::Topic::byLevelSame);
     if (tone < 0.5)
-        return { "The same tone at every level read  -  only the overall level changes, as a compressor's does" + left, false, "Level change", juce::String (level, 1), "dB" };
+        return ViewTheme::Summary { "The same tone at every level read  -  only the overall level changes, as a compressor's does" + left,
+                                    false, "Level change", juce::String (level, 1), "dB" }.about (help::Topic::byLevelSame);
     // The spread itself is the hero number: the line under says where.
-    return { "The tone changes with level  -  shapes differ most near " + ViewTheme::fmtHz (at)
-             + (level >= 0.5 ? "  -  overall level by " + db (level) : juce::String()) + left,
-             false, "Tone spread", juce::String (tone, 1), "dB" };
+    return ViewTheme::Summary { "The tone changes with level  -  shapes differ most near " + ViewTheme::fmtHz (at)
+                                    + (level >= 0.5 ? "  -  overall level by " + db (level) : juce::String()) + left,
+                                false, "Tone spread", juce::String (tone, 1), "dB" }.about (help::Topic::byLevelChanges);
 }
 
 // Frequency, then each read level's level change (blank where unread).

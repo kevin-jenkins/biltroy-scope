@@ -524,16 +524,19 @@ ViewTheme::Summary ThdSweepView::summary() const
         if (v > hi) { hi = v; hiHz = m_dist.freqHz[(size_t) i]; }
     }
     if (n < 2 && under > 1)
-        return { "Under the measurement floor at every frequency  -  cleaner than the noise lets it read" };
+        return ViewTheme::Summary { "Under the measurement floor at every frequency  -  cleaner than the noise lets it read" }
+            .about (help::Topic::distortionFloor);
     if (n < 2)
         return { "Press Measure  -  Pre plays a sweep from 20 Hz up and every harmonic is read from it." };
     if (hi < 0.01f)
     {
         const auto hero = heroThd (hi);
-        return { "Clean at every frequency  -  under 0.01% distortion", false, "Worst", hero.value, hero.unit };
+        return ViewTheme::Summary { "Clean at every frequency  -  under 0.01% distortion", false, "Worst", hero.value, hero.unit }
+            .about (help::Topic::distortionClean);
     }
-    return { "Most distortion near " + ViewTheme::fmtHz (hiHz) + "  -  averages " + ViewTheme::fmtPct ((float) (sum / n))
-             + " across the sweep", false, "Worst", ViewTheme::fmtPct (hi).dropLastCharacters (1), "%" };
+    return ViewTheme::Summary { "Most distortion near " + ViewTheme::fmtHz (hiHz) + "  -  averages " + ViewTheme::fmtPct ((float) (sum / n))
+                                    + " across the sweep", false, "Worst", ViewTheme::fmtPct (hi).dropLastCharacters (1), "%" }
+        .about (help::Topic::distortionPeak);
 }
 
 //==============================================================================

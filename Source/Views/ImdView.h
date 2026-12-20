@@ -20,10 +20,15 @@
 // draws and forwards input only.
 //==============================================================================
 class ImdView : public juce::Component,
+                public juce::TooltipClient,
                 public scope::exporting::Source
 {
 public:
     explicit ImdView (PostProcessor& p);
+
+    // Over a word of jargon it drew ("<fl"), that word's line.
+    juce::String getTooltip() override { return m_terms.tipAt (getMouseXYRelative().toFloat()); }
+    const help::TermSpots& termsForTest() const { return m_terms; }
 
     void paint   (juce::Graphics& g) override;
     // frequency around the products, then Pre and Post's spectra as drawn.
@@ -98,6 +103,8 @@ private:
     bool     m_toneActive = false, m_paused = false;
     PostProcessor::ImdResult m_res;
     uint32_t m_lastGen = 0xffffffffu;
+
+    mutable help::TermSpots m_terms;   // the jargon the last paint drew, for its tooltips
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ImdView)
 };

@@ -562,7 +562,7 @@ TEST_CASE ("EQ curve: one curve whose output doesn't follow its input says so on
     CHECK (s.heroValue.isEmpty());   // no number to answer with
     const auto t = r.e->headlineText();
     CHECK (t.finding == Names::kCantMapCurve);
-    CHECK (t.subline == sublineOf (Names::kCurveNotFollowed));
+    CHECK (t.subline == sublineOf (Names::kCurveNotFollowed) + scope::theme::separatorDot() + help::next::kLowerDrive);
     CHECK (t.sublineWarn);
     CHECK (r.eq().messageForTest() == Names::kCurveNotFollowedHelp);   // what to do, over the plot
 }

@@ -793,7 +793,7 @@ juce::String PostTabs::alignmentDelayNote (double sr) const
         // locked: measured since the window opened, not kept from before.
         return lag == 0 ? juce::String() : scope::delay_note::linedUp (lag, sr, m_lagTracker.locked());
     }
-    return m_lagTracker.settled() ? "plugin delay not measurable on this sound, assuming none"
+    return m_lagTracker.settled() ? juce::String (Names::kDelayNotFound) + ": " + help::next::kMoreMovement
                                   : "measuring plugin delay...";
 }
 
@@ -818,6 +818,33 @@ ViewTheme::Summary PostTabs::currentSummary() const
         case TabEnvelope:     return m_envelopeView.summary();
         case TabThd:          return m_distMode == scope::DistortionMode::Thd ? m_thdView.summary() : m_kernelView.summary();
         default:              return {};
+    }
+}
+
+help::Topic PostTabs::helpTopic() const
+{
+    const auto t = m_summary.topic;
+    return t != help::Topic::none ? t : introTopic();
+}
+
+// What the showing tab measures, by its mode where it has one.
+help::Topic PostTabs::introTopic() const
+{
+    using T = help::Topic;
+    switch (m_activeTab)
+    {
+        case TabSpectrum:     return T::toneIntro;
+        case TabDynamics:     return T::dynamicsIntro;
+        case TabOscilloscope: return T::waveformIntro;
+        case TabStereo:       return T::stereoIntro;
+        case TabNull:         return T::nullIntro;
+        case TabHarmonics:    return m_harmShape != scope::ToneSine ? T::imdIntro
+                                   : m_harmView.scanMode() ? T::aliasScan : T::harmonicsIntro;
+        case TabLinear:       return m_linearView.byLevel() ? T::byLevelIntro : T::eqIntro;
+        case TabTransfer:     return T::compressionIntro;
+        case TabEnvelope:     return T::attackIntro;
+        case TabThd:          return m_distMode == scope::DistortionMode::Kernels ? T::kernels : T::distortionIntro;
+        default:              return T::none;
     }
 }
 

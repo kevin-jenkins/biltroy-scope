@@ -394,7 +394,8 @@ TEST_CASE ("Aliasing in Scope's window: a fold likely heard warns in the headlin
     auto t = r.e->headlineText();
     CAPTURE (t.finding);
     CAPTURE (t.subline);
-    CHECK (t.subline == "aliasing likely audible: " + juce::String (hz / 1000.0, 1) + " kHz, 55 dB below the tone");
+    CHECK (t.subline == "aliasing likely audible: " + juce::String (hz / 1000.0, 1) + " kHz, 55 dB below the tone"
+                      + scope::theme::separatorDot() + help::next::kTryOversampling);
     CHECK (t.sublineWarn);
     CHECK (r.view().readoutForTest (HarmonicsView::kAliasCol).contains (HarmonicsView::kOversamplingHint));
 

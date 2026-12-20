@@ -170,6 +170,7 @@ struct Verdict
 {
     juce::String text, heroLabel, heroValue, heroUnit;
     bool warn = false;             // a result worth acting on: its subline says so in the warning colour
+    juce::String next;             // what to do about it, after the supporting line
 };
 
 struct HeadlineFacts
@@ -265,12 +266,15 @@ inline void putQuestion (Headline& t, const HeadlineFacts& f)
         t.question = juce::String (f.isTest ? "TEST" : "LISTEN") + dot + f.tabQuestion;
 }
 
-// The verdict's first clause is the finding; the rest supports it.
+// The verdict's first clause is the finding; the rest supports it, and
+// what to do about it comes last.
 inline void putVerdict (Headline& t, const Verdict& s)
 {
     const juce::String sep ("  -  ");
     t.finding   = s.text.upToFirstOccurrenceOf (sep, false, false);
     t.subline   = s.text.fromFirstOccurrenceOf (sep, false, false).replace (sep, theme::separatorDot());
+    if (s.next.isNotEmpty())
+        t.subline = t.subline.isEmpty() ? s.next : t.subline + theme::separatorDot() + s.next;
     t.heroLabel = s.heroLabel.toUpperCase();
     t.heroValue = s.heroValue;
     t.heroUnit  = s.heroUnit;

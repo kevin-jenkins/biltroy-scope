@@ -973,3 +973,29 @@ TEST_CASE ("Harmonics in Scope: the longest aliasing line fits under the finding
         CHECK (scope::theme::textWidth (font, line) <= room);
     }
 }
+
+TEST_CASE ("Harmonics: the panel's jargon is underlined where it's drawn, and hovering it says what it means")
+{
+    HarmRig r;
+    const auto img = r.snap();   // paints: the spots are where it drew
+    juce::ignoreUnused (img);
+    const auto& spots = r.v->termsForTest().spots();
+    auto has = [&spots] (help::Term t)
+    {
+        return std::any_of (spots.begin(), spots.end(), [t] (const auto& s) { return s.term == t; });
+    };
+    CHECK (has (help::Term::thdn));
+    for (const auto& s : spots)
+    {
+        CAPTURE ((int) s.term);
+        CHECK (r.v->getLocalBounds().toFloat().contains (s.area));
+    }
+    REQUIRE_FALSE (spots.empty());
+    help::TermSpots copy = r.v->termsForTest();
+    CHECK (copy.tipAt (spots.front().area.getCentre()) == help::tipFor (spots.front().term));
+
+    // Each paint starts afresh: no spot is kept twice.
+    const auto before = spots.size();
+    juce::ignoreUnused (r.snap());
+    CHECK (r.v->termsForTest().spots().size() == before);
+}

@@ -35,6 +35,9 @@ public:
     // Input level, then each curve drawn (live and stored): its output and gain.
     scope::exporting::Table exportTable() const override;
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    // How the headline names a ratio's strength (x:1): gentle, firm, then like a limiter.
+    static constexpr double kFirmRatio = 3.0, kLimiterRatio = 8.0;
+    static juce::String ratioMeaning (double ratio);
 
     bool isMeasureActive() const override { return m_measureActive; }
     std::function<void()> onMeasureChanged;

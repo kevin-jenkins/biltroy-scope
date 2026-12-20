@@ -476,24 +476,26 @@ ViewTheme::Summary OscilloscopeView::summary() const
         : juce::String (Names::kOscToneTip);
 
     if (outputSilent())
-        return { "Silent output  -  under " + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (scope::LoudestMoment::kSilentPeak)))
-                     + " dBFS while the input peaks at "
-                     + juce::String (juce::Decibels::gainToDecibels (m_moment.shapePre().peak), 1) + " dBFS" + advice,
-                 false, "Output peak", outPk, "dBFS" };
+        return ViewTheme::Summary { "Silent output  -  under " + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (scope::LoudestMoment::kSilentPeak)))
+                                        + " dBFS while the input peaks at "
+                                        + juce::String (juce::Decibels::gainToDecibels (m_moment.shapePre().peak), 1) + " dBFS" + advice,
+                                    false, "Output peak", outPk, "dBFS" }.about (help::Topic::waveSilent);
 
     if (m_moment.shapePost().peak >= 0.999f)
-        return { "Hitting 0 dBFS  -  the tops are being cut off (clipping)" + advice, true,
-                 "Output peak", outPk, "dBFS" };
+        return ViewTheme::Summary { "Hitting 0 dBFS  -  the tops are being cut off (clipping)" + advice, true,
+                                    "Output peak", outPk, "dBFS" }
+            .about (help::Topic::waveClipping).then (help::next::kTurnDownOutput);
 
     using scope::analysis::ShapeChange;
     const float levelDb = (m_moment.shapePre().rms > kAudibleRms && m_moment.shapePost().rms > kAudibleRms)
                         ? 20.0f * std::log10 (m_moment.shapePost().rms / m_moment.shapePre().rms) : 0.0f;
     juce::String head;
+    auto topic = help::Topic::waveUnchanged;
     switch (scope::analysis::classifyShape (m_moment.shapePre(), m_moment.shapePost()))
     {
-        case ShapeChange::HardClip: head = "Flat tops  -  hard clipping squares off the peaks"; break;
-        case ShapeChange::Rounded:  head = "Rounds off the peaks  -  soft clipping or saturation"; break;
-        case ShapeChange::Sharper:  head = "Sharper peaks than the input  -  adds edges or transients"; break;
+        case ShapeChange::HardClip: head = "Flat tops  -  hard clipping squares off the peaks"; topic = help::Topic::waveHardClip; break;
+        case ShapeChange::Rounded:  head = "Rounds off the peaks  -  soft clipping or saturation"; topic = help::Topic::waveRounded; break;
+        case ShapeChange::Sharper:  head = "Sharper peaks than the input  -  adds edges or transients"; topic = help::Topic::waveSharper; break;
         case ShapeChange::Unchanged:
             head = std::abs (levelDb) >= 0.5f
                  ? "Shape unchanged  -  just " + juce::String (std::abs (levelDb), 1) + " dB "
@@ -502,7 +504,7 @@ ViewTheme::Summary OscilloscopeView::summary() const
             break;
     }
 
-    return { head + advice, false, "Output peak", outPk, "dBFS" };
+    return ViewTheme::Summary { head + advice, false, "Output peak", outPk, "dBFS" }.about (topic);
 }
 
 //==============================================================================

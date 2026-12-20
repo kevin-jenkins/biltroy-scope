@@ -349,10 +349,12 @@ ViewTheme::Summary HammersteinView::summary() const
     {
         bool linear = false;
         for (int i = 0; i < m_kernels.size() && ! linear; ++i) linear = m_kernels.ok (1, i);
-        return { model + (linear ? "  -  no kernel past the linear one stands clear of the noise"
-                                 : "  -  no kernel stands clear of the noise: is the plugin passing the sweep?") };
+        const ViewTheme::Summary s { model + (linear ? "  -  no kernel past the linear one stands clear of the noise"
+                                                     : "  -  no kernel stands clear of the noise") };
+        return linear ? s.about (help::Topic::kernelsNone) : s.about (help::Topic::kernelsNone).then (help::next::kCheckSweep);
     }
-    return { model + "  -  the strongest past the linear is " + kernelName (strongest) + ", peaking at " + dbText (peak) };
+    return ViewTheme::Summary { model + "  -  the strongest past the linear is " + kernelName (strongest) + ", peaking at " + dbText (peak) }
+        .about (help::Topic::kernels);
 }
 
 scope::exporting::Table HammersteinView::exportTable() const

@@ -7,6 +7,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <cmath>
+#include "Post/HelpText.h"
 
 namespace ViewTheme
 {
@@ -91,16 +92,24 @@ namespace ViewTheme
     // sentence; warn turns the sentence amber for things worth acting on.
     // heroValue is the one number that answers the question ("4.2" dB of cut),
     // drawn large at the top right; empty means nothing to show yet.
+    // topic: the verdict's family, which "What does this mean?" explains
+    // (none: the tab's intro). next: what to do about it, which the headline
+    // adds to the supporting line; every warning has one.
     struct Summary
     {
         juce::String text;
         bool         warn = false;
         juce::String heroLabel, heroValue, heroUnit;
+        help::Topic  topic = help::Topic::none;
+        juce::String next;
+
+        Summary about (help::Topic t) const          { auto s = *this; s.topic = t; return s; }
+        Summary then (const juce::String& step) const { auto s = *this; s.next = step; return s; }
 
         bool operator!= (const Summary& o) const
         {
             return text != o.text || warn != o.warn || heroValue != o.heroValue
-                || heroLabel != o.heroLabel || heroUnit != o.heroUnit;
+                || heroLabel != o.heroLabel || heroUnit != o.heroUnit || topic != o.topic || next != o.next;
         }
     };
 
