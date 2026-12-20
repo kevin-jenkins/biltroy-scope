@@ -13,6 +13,8 @@
 
 #include <JuceHeader.h>
 
+#include "Dsp/Constants.h"
+
 #include <atomic>
 #include <cmath>
 #include <memory>
@@ -20,6 +22,22 @@
 
 namespace scope
 {
+    // Both EQ engines' averages: exponential forgetting per frame, which
+    // converges in a few seconds while still tracking parameter changes on
+    // the plugin under analysis.
+    inline constexpr double kEqDecay = 0.9;
+
+    // The magnitude a transfer bin reads at least, so its dB stays finite.
+    inline constexpr double kEqMagFloor = 1.0e-9;
+
+    // Bulk latency: every frame until the eighth (a large frame takes a
+    // while to arrive), then every eighth.
+    inline constexpr int kLatencyEveryFrames = 8;
+    inline bool latencyDue (int frames)
+    {
+        return frames <= kLatencyEveryFrames || frames % kLatencyEveryFrames == 0;
+    }
+
     class EqFrame
     {
     public:

@@ -15,6 +15,8 @@
 */
 #pragma once
 
+#include "Dsp/Constants.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -85,8 +87,7 @@ namespace sweep
     // The sweep's phase at sample n: 2 pi f1 L e^(t/L).
     inline double phase (const Plan& p, int n)
     {
-        constexpr double twoPi = 6.283185307179586476925;
-        return twoPi * p.f1 * p.L * std::exp (n / p.sampleRate / p.L);
+        return math::kTwoPi * p.f1 * p.L * std::exp (n / p.sampleRate / p.L);
     }
 
     // Its envelope: 0 outside the sweep, otherwise 1 but for a half-cosine
@@ -97,7 +98,7 @@ namespace sweep
         const int fadeN = std::max (1, (int) std::lround (kFadeSeconds * p.sampleRate));
         const int fromEnd = p.sweepSamples - 1 - n;
         if (fromEnd >= fadeN) return 1.0;
-        return 0.5 * (1.0 - std::cos (3.14159265358979323846 * fromEnd / fadeN));
+        return 0.5 * (1.0 - std::cos (math::kPi * fromEnd / fadeN));
     }
 
     // Sample n of the unit sweep (0 in the gap). Pre plays this, scaled.

@@ -20,6 +20,8 @@
 */
 #pragma once
 
+#include "Dsp/Constants.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -40,7 +42,7 @@ public:
 
     void prepare (double sampleRate)
     {
-        m_sampleRate = sampleRate > 0.0 ? sampleRate : 48000.0;
+        m_sampleRate = rateOrFallback (sampleRate);
         m_holdLeft = 0;
         m_holdMs.store ((uint32_t) (kHoldSeconds * 1000.0), std::memory_order_relaxed);
         m_recent.store (false, std::memory_order_relaxed);
@@ -88,7 +90,7 @@ public:
     }
 
 private:
-    double                m_sampleRate = 48000.0;
+    double                m_sampleRate = kFallbackSampleRate;
     int64_t               m_holdLeft = 0;          // audio thread
     std::atomic<uint32_t> m_holdMs { 500 };
     std::atomic<bool>     m_recent { false };

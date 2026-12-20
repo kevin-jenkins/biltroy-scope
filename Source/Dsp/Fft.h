@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "Dsp/Constants.h"
+
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -25,14 +27,13 @@ namespace scope::analysis
             j ^= bit;
             if (i < j) { std::swap (re[i], re[j]); std::swap (im[i], im[j]); }
         }
-        constexpr double pi = 3.14159265358979323846;
         std::vector<double> wr, wi;
         for (size_t len = 2; len <= n; len <<= 1)
         {
             // Twiddles from cos/sin directly (not by recurrence) so the
             // rounding error stays at double epsilon for any N. One table per
             // stage, then one pass over the array, so a large N stays in cache.
-            const double ang = -2.0 * pi / (double) len;
+            const double ang = -2.0 * math::kPi / (double) len;
             const size_t half = len >> 1;
             wr.resize (half);
             wi.resize (half);

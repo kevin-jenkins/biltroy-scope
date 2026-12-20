@@ -23,6 +23,8 @@
 */
 
 #pragma once
+#include "Dsp/Constants.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -103,8 +105,7 @@ public:
     void render (float* out, int n, double sampleRate, double& tonePhase, const Settings& asked)
     {
         const Settings s = sanitize (asked, sampleRate);
-        constexpr double kTwoPi   = 6.283185307179586476925286766559;
-        const double     phaseInc = (kTwoPi * s.toneHz) / sampleRate;
+        const double     phaseInc = (math::kTwoPi * s.toneHz) / sampleRate;
         const double     rampLen  = s.seconds * sampleRate;           // samples one way
         const double     cycle    = s.back ? 2.0 * rampLen : rampLen + kSettleSeconds * sampleRate;
         // New settings, or a cycle shorter than where it was (a lower sample
@@ -125,7 +126,7 @@ public:
         for (int i = 0; i < n; ++i)
         {
             tonePhase += phaseInc;
-            if (tonePhase > kTwoPi) tonePhase -= kTwoPi;
+            if (tonePhase > math::kTwoPi) tonePhase -= math::kTwoPi;
 
             const double tt      = m_pos < rampLen ? m_pos / rampLen               // 0..1 up
                                  : s.back          ? 2.0 - m_pos / rampLen         // 1..0 down

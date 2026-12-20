@@ -28,6 +28,7 @@
 */
 #pragma once
 
+#include "Dsp/Constants.h"
 #include "Loudness.h"
 
 #include <algorithm>
@@ -52,7 +53,7 @@ class BeforeAfter
 public:
     void prepare (double sampleRate)
     {
-        const double sr = sampleRate > 0.0 ? sampleRate : 48000.0;
+        const double sr = rateOrFallback (sampleRate);
         m_step = (float) (1000.0 / (beforeafter::kFadeMs * sr));
         m_gainCoef = (float) (1.0 - std::exp (-1000.0 / (beforeafter::kGainMs * sr)));
         m_pre.prepare (sr);

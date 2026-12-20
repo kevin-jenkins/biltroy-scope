@@ -74,8 +74,8 @@ namespace scope::analysis
         r.hiHz = std::min (hiHz, 0.5 * sampleRate);
         const int c   = (int) std::lround (f0 / binW);
         // Never into DC's main lobe (at 768 kHz 20 Hz is bin 4).
-        const int klo = std::max (kThdnLobe + 1, (int) std::ceil (loHz / binW - 1.0e-9));
-        const int khi = std::min (bins - 2, (int) std::floor (r.hiHz / binW + 1.0e-9));   // not the Nyquist bin
+        const int klo = std::max (kThdnLobe + 1, (int) std::ceil (loHz / binW - kBinEdgeSlack));
+        const int khi = std::min (bins - 2, (int) std::floor (r.hiHz / binW + kBinEdgeSlack));   // not the Nyquist bin
         if (c < 1 || c + kThdnLobe > bins - 1 || klo > khi) return r;
 
         double fund = 0.0;

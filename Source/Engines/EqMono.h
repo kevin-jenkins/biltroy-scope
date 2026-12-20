@@ -142,7 +142,7 @@ namespace scope
                     const double hre = SxyRe[k] / sxx;          // H = Sxy / Sxx
                     const double him = SxyIm[k] / sxx;
                     const double mag = std::sqrt (hre * hre + him * him);
-                    out.magDb[k] = 20.0f * std::log10 ((float) juce::jmax (mag, 1.0e-9));
+                    out.magDb[k] = 20.0f * std::log10 ((float) juce::jmax (mag, kEqMagFloor));
                     out.phase[k] = std::atan2 ((float) him, (float) hre);
 
                     const double sxy2 = SxyRe[k] * SxyRe[k] + SxyIm[k] * SxyIm[k];
@@ -151,7 +151,7 @@ namespace scope
                 }
                 else
                 {
-                    out.magDb[k] = -120.0f;
+                    out.magDb[k] = kNoDataDb;
                     out.phase[k] = 0.0f;
                     out.coh  [k] = 0.0f;
                 }
@@ -186,10 +186,6 @@ namespace scope
             const int N = m_frame.size(), bins = m_frame.bins();
             if (! allValid (pre, (size_t) N) || ! allValid (post, (size_t) N)) return;
             m_worker.countFrame();
-            // Exponential forgetting — converges in a few seconds while still
-            // tracking parameter changes on the plugin under analysis.
-            constexpr double kDecay = 0.9;
-
             std::copy (pre,  pre  + N, m_preFft.begin());
             std::copy (post, post + N, m_postFft.begin());
             std::fill (m_preFft.begin()  + N, m_preFft.end(),  0.0f);
@@ -214,17 +210,16 @@ namespace scope
                 const double sxyIm = pr * qi - pi * qr;   // Im{conj(P)·Q}
 
                 const auto K = (size_t) k;
-                m_Sxx  [K] = m_Sxx  [K] * kDecay + sxx   * (1.0 - kDecay);
-                m_Syy  [K] = m_Syy  [K] * kDecay + syy   * (1.0 - kDecay);
-                m_SxyRe[K] = m_SxyRe[K] * kDecay + sxyRe * (1.0 - kDecay);
-                m_SxyIm[K] = m_SxyIm[K] * kDecay + sxyIm * (1.0 - kDecay);
+                m_Sxx  [K] = m_Sxx  [K] * kEqDecay + sxx   * (1.0 - kEqDecay);
+                m_Syy  [K] = m_Syy  [K] * kEqDecay + syy   * (1.0 - kEqDecay);
+                m_SxyRe[K] = m_SxyRe[K] * kEqDecay + sxyRe * (1.0 - kEqDecay);
+                m_SxyIm[K] = m_SxyIm[K] * kEqDecay + sxyIm * (1.0 - kEqDecay);
             }
-            m_frames = juce::jmin (m_frames + 1, 1 << 20);
+            m_frames = juce::jmin (m_frames + 1, kFrameCountCap);
 
-            // Bulk latency: every frame until the eighth (a large frame takes a
-            // while to arrive), then every eighth. PHAT-weighted cross-spectrum →
+            // Bulk latency, when latencyDue(). PHAT-weighted cross-spectrum →
             // impulse response; its peak is the bulk delay.
-            if (m_frames <= 8 || m_frames % 8 == 0)
+            if (latencyDue (m_frames))
                 m_latency = m_frame.phatLatency (m_SxyRe.data(), m_SxyIm.data());
         }
 

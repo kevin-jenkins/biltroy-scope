@@ -42,6 +42,7 @@
 
 #pragma once
 
+#include "Dsp/Constants.h"
 #include "Analysis.h"
 #include "SweepPlan.h"
 
@@ -77,7 +78,7 @@ namespace sweepfloor
         {
             if (fromEdge >= fade) return 1.0;
             if (fromEdge <= 0.0) return 0.0;
-            return 0.5 * (1.0 - std::cos (3.14159265358979323846 * fromEdge / fade));
+            return 0.5 * (1.0 - std::cos (math::kPi * fromEdge / fade));
         }
         static double at (int len, double fadeIn, double fadeOut, int j)
         {
@@ -193,7 +194,7 @@ namespace sweepfloor
         double wSum = 0.0;
         for (int j = 0; j < n; ++j)
         {
-            const double w = 0.5 * (1.0 - std::cos (2.0 * 3.14159265358979323846 * (j + 0.5) / n));
+            const double w = 0.5 * (1.0 - std::cos (2.0 * math::kPi * (j + 0.5) / n));
             re[(size_t) j] = w * h[(size_t) (((start + j) % M + M) % M)];
             wSum += w * w;
         }

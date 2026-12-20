@@ -29,6 +29,7 @@
 #include "Analysis.h"
 #include "SweepPlan.h"
 #include "SweepFloor.h"
+#include "Dsp/Constants.h"
 #include "Dsp/InvalidOutput.h"
 
 #include <array>
@@ -84,7 +85,7 @@ struct SweepResult
         return 20.0 * std::log10 (a > 1.0e-15 ? a : 1.0e-15);   // NaN reads as the floor too
     }
     double linearDb  (int i) const { return db (linear[(size_t) i]); }
-    double phaseDeg  (int i) const { return std::arg (linear[(size_t) i]) * 180.0 / 3.14159265358979323846; }
+    double phaseDeg  (int i) const { return std::arg (linear[(size_t) i]) * 180.0 / math::kPi; }
     double harmonicDb (int n, int i) const { return db (harmonic[(size_t) (n - 2)][(size_t) i]); }
     bool   harmonicOk (int n, int i) const { return harmonicValid[(size_t) (n - 2)][(size_t) i] != 0; }
 };
@@ -271,7 +272,7 @@ private:
     {
         if (f >= p.f2) return 0.0;
         const double t = std::min (1.0, std::log2 (p.f2 / f) / sweep::kEdgeOctaves);
-        return 0.5 * (1.0 - std::cos (3.14159265358979323846 * t));
+        return 0.5 * (1.0 - std::cos (math::kPi * t));
     }
     static std::complex<double> bandWeight (const sweep::Plan& p, double f)
     {
@@ -383,7 +384,7 @@ private:
         out.linearFloor.resize (out.freqHz.size());
         for (size_t i = 0; i < out.freqHz.size(); ++i)
         {
-            const double ph = -2.0 * 3.14159265358979323846 * out.freqHz[i] * delay / p.sampleRate;
+            const double ph = -2.0 * math::kPi * out.freqHz[i] * delay / p.sampleRate;
             out.linear[i] = at (re, im, out.freqHz[i], p.sampleRate) * std::polar (1.0, ph) / lowCut (p, out.freqHz[i]);
             out.linearFloor[i] = floorAt (p, noise, out.freqHz[i], window);
         }
@@ -432,7 +433,7 @@ private:
         {
             const double fn = n * out.freqHz[i];
             if (fn > top || fn < bottom) continue;
-            const double ph = 2.0 * 3.14159265358979323846 * fn * frac / p.sampleRate;
+            const double ph = 2.0 * math::kPi * fn * frac / p.sampleRate;
             dst[i] = at (re, im, fn, p.sampleRate) * std::polar (1.0, ph) / lowCut (p, fn);
             fl[i]  = floorAt (p, noise, fn, window);
             ok[i] = 1;
