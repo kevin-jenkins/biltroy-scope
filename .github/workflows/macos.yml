@@ -167,7 +167,8 @@ jobs:
           if grep -qx "Biltroy Scope: AU registration refreshed for $USER" <<< "$said"; then
             [ ! -e "$HOME/Library/Caches/AudioUnitCache" ] || { echo "::error::the postinstall left $USER's AU cache"; exit 1; }
           else
-            echo "::warning::the AU postinstall did not refresh $USER (no console session on this runner?)"
+            # Hosted macOS runners log $USER in at the console: anything else means it found nobody.
+            echo "::error::the AU postinstall did not refresh $USER"; exit 1
           fi
 
       - name: Check the installed plugins' signatures

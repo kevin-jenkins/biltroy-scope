@@ -3,8 +3,8 @@ macOS re-read Scope's AU registration after an upgrade. Run: python3 packaging/t
 (as a file, not -m unittest, where a "packaging" module installed from PyPI would be imported
 instead of this folder).
 
-The script runs under bash with stubs first on PATH for the macOS commands it calls (stat, ps,
-id, launchctl, sudo, killall). Each stub logs its arguments. launchctl and sudo then run the rest
+The script runs under bash with stubs first on PATH for the macOS commands it calls (stat, who,
+ps, id, launchctl, sudo, killall). Each stub logs its arguments. launchctl and sudo then run the rest
 of their command line, so a command run as a user shows up behind both; sudo -H sets HOME to that
 user's folder under a test home root whose path has a space in it. rm and sh are the real ones,
 so a cache folder really goes. Skipped where there is no bash (Git Bash on Windows).
@@ -51,6 +51,7 @@ def bash_path(p):
 # Each stub appends one line to $STUB_LOG. id knows the users in $STUB_KNOWN (uid 501 for all).
 STUBS = {
     "stat": 'echo "stat $*" >> "$STUB_LOG"; echo "$STUB_CONSOLE"',
+    "who": 'echo "who $*" >> "$STUB_LOG"; [ -n "$STUB_WHO" ] && printf "%b\\n" "$STUB_WHO"; true',
     "ps": 'echo "ps $*" >> "$STUB_LOG"; [ -n "$STUB_PS" ] && printf "%b\\n" "$STUB_PS"; true',
     "id": ('echo "id $*" >> "$STUB_LOG"; '
            'for u in $STUB_KNOWN; do [ "$u" = "$2" ] && { echo 501; exit 0; }; done; exit 1'),
@@ -86,9 +87,9 @@ class PostinstallTests(unittest.TestCase):
         os.makedirs(path)
         return path
 
-    def run_script(self, console="mixer", known="mixer", ps="", registrar=True):
+    def run_script(self, console="mixer", known="mixer", ps="", who="", registrar=True):
         env = dict(os.environ, STUB_LOG=posix(self.log), STUB_CONSOLE=console, STUB_KNOWN=known,
-                   STUB_HOMES=posix(self.homes), STUB_PS=ps)
+                   STUB_HOMES=posix(self.homes), STUB_PS=ps, STUB_WHO=who)
         if not registrar:
             env["STUB_NO_REGISTRAR"] = "1"
         if os.path.exists(self.log):
@@ -145,6 +146,14 @@ class PostinstallTests(unittest.TestCase):
         self.assertEqual(sorted(self.killed_as(log)), ["mixer", "producer"])
         self.assertFalse(os.path.exists(a) or os.path.exists(b))
         self.assertIn("refreshed for producer", r.stdout)
+
+    def test_a_switched_out_user_with_no_registrar_is_found_by_their_session(self):
+        a, b = self.cache_of("mixer"), self.cache_of("producer")
+        who = "mixer console Dec 20 01:00\\nproducer console Dec 19 22:10\\nmixer ttys000 Dec 20 01:05"
+        r, log = self.run_script(known="mixer producer", who=who)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(self.killed_as(log)), ["mixer", "producer"])
+        self.assertFalse(os.path.exists(a) or os.path.exists(b))
 
     def test_install_from_the_login_window_refreshes_the_logged_in_users(self):
         cache = self.cache_of("producer")
