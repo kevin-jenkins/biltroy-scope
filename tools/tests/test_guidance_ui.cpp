@@ -474,14 +474,42 @@ TEST_CASE ("Guidance UI: the explanations quote the numbers the verdicts switch 
     CHECK (harm.summary().text.contains ("usually subtle under 1%"));
 }
 
-TEST_CASE ("Guidance UI: a term an ellipsis would cut gets no underline or tooltip")
+TEST_CASE ("Guidance UI: a term an ellipsis would cut gets no underline or tooltip, by any fraction of a pixel")
 {
+    // Widths in float, as drawText compares them: rounding to whole pixels
+    // hides the sub-pixel window where one platform's metrics cut a line
+    // and another's don't.
     const auto font = scope::theme::font (tk::font::subline);
     const juce::String line ("a long line that ends with aliasing");
-    const int w = scope::theme::textWidth (font, line);
-    const auto fits = help::termBoxes (font, line, { 0.0f, 0.0f, (float) w + 2.0f, 20.0f });
+    juce::GlyphArrangement whole;
+    whole.addLineOfText (font, line, 0.0f, 0.0f);
+    const float exact = whole.getBoundingBox (0, -1, true).getWidth();
+    auto boxesAt = [&] (float w) { return help::termBoxes (font, line, { 0.0f, 0.0f, w, 20.0f }); };
+    auto drawnCut = [&] (float w)
+    {
+        juce::GlyphArrangement cut;
+        cut.addCurtailedLineOfText (font, line, 0.0f, 0.0f, w, true);
+        return cut.getNumGlyphs() != whole.getNumGlyphs()
+            || cut.getGlyph (cut.getNumGlyphs() - 1).getGlyphIndex() != whole.getGlyph (whole.getNumGlyphs() - 1).getGlyphIndex();
+    };
+
+    REQUIRE_FALSE (drawnCut (exact + 0.1f));
+    const auto fits = boxesAt (exact + 0.1f);
     REQUIRE (fits.size() == 1);
     CHECK (fits[0].term == help::Term::aliasing);
-    // One px short: drawText's ellipsis takes the line's end, and the term with it.
-    CHECK (help::termBoxes (font, line, { 0.0f, 0.0f, (float) w - 1.0f, 20.0f }).empty());
+
+    // Short by less than half a pixel, or more: drawText draws an ellipsis
+    // over the end, and the term goes with it.
+    for (const float shortBy : { 0.05f, 0.25f, 0.45f, 1.0f, 4.0f })
+    {
+        CAPTURE (shortBy);
+        REQUIRE (drawnCut (exact - shortBy));
+        CHECK (boxesAt (exact - shortBy).empty());
+    }
+
+    // A term before the cut keeps its mark.
+    const juce::String early ("aliasing, then a long tail of words that the ellipsis cuts off");
+    const auto marked = help::termBoxes (font, early, { 0.0f, 0.0f, (float) scope::theme::textWidth (font, "aliasing, then a long"), 20.0f });
+    REQUIRE (marked.size() == 1);
+    CHECK (marked[0].term == help::Term::aliasing);
 }

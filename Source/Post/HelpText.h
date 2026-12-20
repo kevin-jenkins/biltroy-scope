@@ -437,9 +437,24 @@ inline void drawTermUnderline (juce::Graphics& g, juce::Rectangle<float> word, f
 // The boxes of the terms in a line of text set at `font` in `line`, placed
 // as drawText places it (`just`: left, centred or right; vertically centred),
 // squeezed by hScale as drawFittedText squeezes a line too long for it.
-// Terms an ellipsis would cut, ending in the line's last ellipsis width
-// when the text is too long for it, are left out.
+// Terms the ellipsis cuts off are left out (keptGlyphs).
 struct TermBox { Term term; juce::Rectangle<float> box; };
+
+// How many of `whole`'s glyphs (text set on one line) drawText keeps in
+// maxWidth: all of them, or those before the ellipsis when it cuts. JUCE's
+// own truncation decides, so the answer is what's drawn on every platform:
+// it cuts a line longer than the box by any fraction of a pixel, and font
+// metrics put that fraction in different places on Windows and macOS.
+inline int keptGlyphs (const juce::Font& font, const juce::String& text, juce::GlyphArrangement& whole, float maxWidth)
+{
+    juce::GlyphArrangement cut;
+    cut.addCurtailedLineOfText (font, text, 0.0f, 0.0f, maxWidth, true);
+    const int n = juce::jmin (whole.getNumGlyphs(), cut.getNumGlyphs());
+    int same = 0;
+    while (same < n && cut.getGlyph (same).getGlyphIndex() == whole.getGlyph (same).getGlyphIndex()) ++same;
+    // Cut: the last glyph is the ellipsis, even where the text's own glyph there matches it.
+    return cut.getNumGlyphs() < whole.getNumGlyphs() || same < n ? juce::jmin (same, cut.getNumGlyphs() - 1) : same;
+}
 inline std::vector<TermBox> termBoxes (const juce::Font& font, const juce::String& text, juce::Rectangle<float> line,
                                        juce::Justification just = juce::Justification::centredLeft, float hScale = 1.0f)
 {
@@ -449,18 +464,18 @@ inline std::vector<TermBox> termBoxes (const juce::Font& font, const juce::Strin
     juce::GlyphArrangement ga;
     ga.addLineOfText (font, text, 0.0f, 0.0f);
     const float width = ga.getBoundingBox (0, -1, true).getWidth() * hScale;
-    const float lastX = width <= line.getWidth() + 0.5f ? line.getRight() + 0.5f
-                                                       : line.getRight() - juce::GlyphArrangement::getStringWidth (font, juce::String::charToString ((juce::juce_wchar) 0x2026));
+    const int kept = keptGlyphs (font, text, ga, line.getWidth() / hScale);
     const float left = just.testFlags (juce::Justification::horizontallyCentred) ? line.getX() + (line.getWidth() - width) * 0.5f
                      : just.testFlags (juce::Justification::right)               ? line.getRight() - width
                                                                                  : line.getX();
     for (const auto& s : spans)
     {
         if (s.start + s.length > ga.getNumGlyphs()) break;   // shaped into fewer glyphs: no boxes to trust
+        if (s.start + s.length > kept) break;                // cut off by the ellipsis
         const float x0 = ga.getGlyph (s.start).getLeft() * hScale;
         const float x1 = ga.getGlyph (s.start + s.length - 1).getRight() * hScale;
         const juce::Rectangle<float> box (left + x0, line.getCentreY() - font.getHeight() * 0.5f, x1 - x0, font.getHeight());
-        if (box.getRight() <= lastX) out.push_back ({ s.term, box });
+        out.push_back ({ s.term, box });
     }
     return out;
 }
