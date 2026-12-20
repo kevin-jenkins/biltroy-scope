@@ -1,0 +1,46 @@
+#!/bin/bash
+# Runs as root after the Audio Unit component installs. macOS keeps what it
+# learned about each AU (its registration and sandbox safety) in a per-user
+# cache, so an upgrade can still look like the old Scope: GarageBand then asks
+# to lower its security for a Scope that no longer needs it. Make macOS read
+# Scope again, for the user at the console:
+#   - stop their AudioComponentRegistrar, which macOS restarts on demand;
+#   - clear their AU cache, which it rebuilds at the next scan.
+# Nothing here may fail the install: no console user, no registrar running or
+# no cache are all fine, so the script always exits 0.
+
+# The user at the console, as macOS's own installers find them. Nobody logged
+# in (a remote or command-line install) shows as root or loginwindow.
+console_user() {
+  stat -f%Su /dev/console 2>/dev/null
+}
+
+# Run a command as that user, in their login session.
+as_user() {
+  local user="$1" uid
+  shift
+  uid="$(id -u "$user" 2>/dev/null)" || return 1
+  launchctl asuser "$uid" sudo -u "$user" "$@"
+}
+
+refresh_au_cache() {
+  local user="$1" home
+  home="$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+  as_user "$user" killall -9 AudioComponentRegistrar >/dev/null 2>&1
+  if [ -n "$home" ] && [ -d "$home/Library/Caches/AudioUnitCache" ]; then
+    as_user "$user" rm -rf "$home/Library/Caches/AudioUnitCache" >/dev/null 2>&1
+  fi
+}
+
+main() {
+  local user
+  user="$(console_user)"
+  case "$user" in
+    ""|root|loginwindow|_mbsetupuser) echo "Biltroy Scope: no user at the console; AU cache left as is" ;;
+    *) refresh_au_cache "$user"; echo "Biltroy Scope: AU registration refreshed for $user" ;;
+  esac
+  return 0
+}
+
+main "$@"
+exit 0

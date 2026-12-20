@@ -32,6 +32,13 @@ INSTALL
 {UNSIGNED}      xattr -dr com.apple.quarantine "Biltroy Scope.component"
 
   Then rescan plugins in your DAW (Logic: restart it).
+
+  Updated by hand, and GarageBand or Logic still acts on the older Scope
+  (or asks to lower its security settings)? macOS remembered the old one.
+  Make it read Scope again, in Terminal, then reopen the host:
+    killall -9 AudioComponentRegistrar
+    rm -rf ~/Library/Caches/AudioUnitCache
+  The installer does this for you.
 {AAX}  Pro Tools: restart it.
 
 The plugin appears under "Biltroy Audio" as "Biltroy Scope".
