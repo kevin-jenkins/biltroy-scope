@@ -512,17 +512,32 @@ ViewTheme::Summary DynamicsView::summary() const
     juce::String s;
     // GR is measured as "how much quieter Post is than Pre", so a compressor
     // with matching make-up gain looks like no cut. Say what was measured.
-    if (m_grStats.readings().average > -0.5f && m_grStats.readings().peakHold > -1.0f)
+    const auto& r = m_grStats.readings();
+    const bool noDrop = r.average > -0.5f && r.peakHold > -1.0f;
+    if (noDrop)
         s = "No drop in level measured  -  make-up gain can hide compression; the Compression test shows it";
     else
-        s = "Turning down about " + juce::String (-m_grStats.readings().average, 1) + " dB on average, up to "
-          + juce::String (-m_grStats.readings().peakHold, 1) + " dB on peaks";
+        s = "Turning down about " + juce::String (-r.average, 1) + " dB on average, up to "
+          + juce::String (-r.peakHold, 1) + " dB on peaks";
 
-    const float delta = m_grStats.readings().postDb - m_grStats.readings().preDb;
+    const float delta = r.postDb - r.preDb;
     if (std::abs (delta) >= 0.5f)
         s << "  -  output is " << juce::String (std::abs (delta), 1) << " dB "
           << (delta > 0.0f ? "louder" : "quieter");
-    return { s, false, "Average cut", juce::String (juce::jmax (0.0f, -m_grStats.readings().average), 1), "dB" };
+    if (! noDrop) s << cutMeaning (r.average, r.peakHold);
+    return ViewTheme::Summary { s, false, "Average cut", juce::String (juce::jmax (0.0f, -r.average), 1), "dB" }
+        .about (noDrop ? help::Topic::dynamicsNoDrop : help::Topic::dynamicsCut);
+}
+
+// What a cut means for a mix, as a clause: firm on the peaks, or gentle on
+// average; nothing between, where the numbers speak for themselves.
+// Judged on the cuts as the sentence shows them, to a tenth of a dB.
+juce::String DynamicsView::cutMeaning (float averageDb, float peakDb)
+{
+    const auto shown = [] (float cutDb) { return std::round (-cutDb * 10.0f) / 10.0f; };
+    if (shown (peakDb) >= kFirmPeakCutDb)       return "  -  firm compression: check the transients still punch";
+    if (shown (averageDb) < kGentleAverageCutDb) return "  -  gentle leveling";
+    return {};
 }
 
 //==============================================================================

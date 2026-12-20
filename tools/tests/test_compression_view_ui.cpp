@@ -133,7 +133,7 @@ TEST_CASE ("Compression: the finding names the knee and ratio, and hysteresis wh
     fill (t, E::AllWindows, -60.0, 0.0, comp (-20.0, 4.0));
     v.setTransferForTest (t);
     auto s = v.summary();
-    CHECK (s.text == "Starts compressing near -19 dB  -  ratio about 4.0:1");
+    CHECK (s.text == "Starts compressing near -19 dB  -  ratio about 4.0:1, firm");
     CHECK (s.heroValue == "4.0");
     CHECK (s.heroUnit == ":1");
 

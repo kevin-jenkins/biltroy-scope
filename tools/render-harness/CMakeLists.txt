@@ -135,6 +135,7 @@ target_sources(ScopeTests PRIVATE
     "${TESTS_DIR}/test_scope_frame.cpp"
     "${TESTS_DIR}/test_scope_frame_text.cpp"
     "${TESTS_DIR}/test_scope_panel_text.cpp"
+    "${TESTS_DIR}/test_help_text.cpp"
     "${SRC_DIR}/Plugin/ScopeProcessor.cpp"
     "${SRC_DIR}/Pre/PreProcessor.cpp"
     "${SRC_DIR}/Post/PostProcessor.cpp")
@@ -202,6 +203,7 @@ target_sources(ScopeUiTests PRIVATE
     "${TESTS_DIR}/test_plot_zoom_ui.cpp"
     "${TESTS_DIR}/test_project_changed_ui.cpp"
     "${TESTS_DIR}/test_plot_edges_ui.cpp"
+    "${TESTS_DIR}/test_guidance_ui.cpp"
     ${SCOPE_UI_APP_SOURCES})
 scope_ui_target(ScopeUiTests)
 

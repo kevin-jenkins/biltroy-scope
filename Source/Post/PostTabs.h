@@ -77,6 +77,9 @@ public:
     // ── What the active tab found, and how Pre and Post are lined up
     const ViewTheme::Summary& summary() const noexcept { return m_summary; }
     ViewTheme::Summary currentSummary() const;
+    // What the showing tab (or its mode) measures: what "What does this
+    // mean?" explains while the tab has no verdict yet.
+    help::Topic introTopic() const;
     const juce::String& delayNote() const noexcept { return m_delayNote; }
 
     // ── Test signals. The tone's ranges and steps; a value is snapped to them.
@@ -204,6 +207,7 @@ public:
     const LinearView& linearView() const noexcept { return m_linearView; }
 
     void setNullLagLockedForTest (bool l) { m_nullLockedForTest = l ? 1 : 0; syncNullListen(); }
+    void refreshHeadlineForTest() { updateHeadline(); }   // as the timer does, without reading the processor
 
 private:
     void drainCapture();

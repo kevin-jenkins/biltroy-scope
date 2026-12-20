@@ -274,6 +274,26 @@ TEST_CASE ("Null tab: the delay note tells a kept lag from a measured one")
     CHECK (! note.contains ("assuming none"));
 }
 
+// A steady tone gives the lag tracker nothing to line up: the note says
+// what to play instead, unless a test signal is what's playing.
+TEST_CASE ("Null tab: a delay not found asks for busier music, except under a test signal")
+{
+    constexpr double sr = scopetest::kSR;
+    Rig rig (sr);
+    rig.e->selectTabForTest (E::TabTransfer);
+    std::vector<float> tone (rig.seconds (6.0));
+    for (size_t i = 0; i < tone.size(); ++i) tone[i] = 0.3f * (float) std::sin (scopetest::kTwoPi * 1000.0 * (double) i / sr);
+    rig.play (tone, tone, 0, tone.size());
+    const juce::String notFound (Names::kDelayNotFound);
+    INFO ("note: " << rig.e->delayNoteForTest());
+    REQUIRE (rig.e->delayNoteForTest().startsWith (notFound));
+    CHECK (rig.e->delayNoteForTest() == notFound + ": " + help::next::kMoreMovement);
+
+    rig.e->setToneActiveForTest (true);
+    rig.play (tone, tone, 0, rig.seconds (0.5));
+    CHECK (rig.e->delayNoteForTest() == notFound);
+}
+
 // The window opens before any audio has arrived: nothing to read yet.
 TEST_CASE ("Null tab: a window open before any audio waits for it")
 {

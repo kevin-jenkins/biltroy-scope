@@ -19,7 +19,8 @@ namespace Names
     // A host block larger than Scope analyzes: these go either side of that size, in samples.
     inline constexpr const char* kHostBlockTooLarge    = "The host buffer is over ";
     inline constexpr const char* kHostBlockTooLargeFix = " samples, so part of each block isn't analyzed. Use a smaller buffer.";
-    inline constexpr const char* kPluginOutputInvalid = "Your plugin is outputting invalid samples (NaN, Inf or a runaway level). Readings are held at the last good measurement.";
+    // Short enough for the question line at the smallest window, with what to do.
+    inline constexpr const char* kPluginOutputInvalid = "Your plugin puts out invalid samples, so readings are held: reset or reload it";
     inline constexpr const char* kNoPreSignal  = "No Pre signal - insert a Biltroy Scope before this plugin";
     // Where the test-signal controls are: Scope's dock, bottom right, on TEST tabs only.
     inline constexpr const char* kPressMeasure = "Press Measure (bottom right)";
@@ -43,8 +44,14 @@ namespace Names
     // over the plot, why and what to do instead.
     inline constexpr const char* kCantMapCurve  = "Can't map an EQ curve";
     inline constexpr const char* kCantMapCurves = "Can't map either EQ curve";
-    inline constexpr const char* kCurveNotFollowed = "output doesn't follow input (distortion or a wrong delay)  -  lower LEVEL or drive";
-    inline constexpr const char* kEqOutputSilent   = "Your plugin's output is silent  -  there is no curve to map: is it muted, or gating the noise?";
+    // (What to do about each is a help::next step, after it.)
+    inline constexpr const char* kCurveNotFollowed = "output doesn't follow input (distortion or a wrong delay)";
+    inline constexpr const char* kEqOutputSilent   = "Your plugin's output is silent  -  there is no curve to map";
+    // Two curves on a mono track: the headline's short form of the EQ
+    // curve's message over the plot.
+    inline constexpr const char* kTwoCurvesNeedStereo = "Two curves need stereo  -  Pre or Post is on a mono track";
+    // The status line when no plugin delay could be found in the music (what to do follows it).
+    inline constexpr const char* kDelayNotFound = "plugin delay unknown, assuming none";
     // After a large plugin delay (scope::kLargeDelayMs): it is expected.
     inline constexpr const char* kLargeDelayHint = "normal for external hardware or a lookahead plugin";
     inline constexpr const char* kCurveNotFollowedHelp =

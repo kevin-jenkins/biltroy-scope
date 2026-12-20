@@ -436,8 +436,9 @@ TEST_CASE ("Scope UI: a screen reader hears About as a dialog, and only About")
     for (auto* c : f.getChildren())
         if (c != &about) { CAPTURE (c->getName()); CHECK_FALSE (c->isAccessible()); }
     about.close();
-    for (auto* c : f.getChildren())
-        if (c != &about) { CAPTURE (c->getName()); CHECK (c->isAccessible()); }
+    for (auto* c : f.getChildren())   // all but the tooltip window, which no screen reader should meet
+        if (c != &about && c != &f.tooltipWindowForTest()) { CAPTURE (c->getName()); CHECK (c->isAccessible()); }
+    CHECK_FALSE (f.tooltipWindowForTest().isAccessible());
 }
 
 TEST_CASE ("Scope UI: Support with no mail client puts the address on the clipboard and says so")

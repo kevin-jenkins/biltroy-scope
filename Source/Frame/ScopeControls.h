@@ -147,6 +147,9 @@ public:
         setColour (juce::ToggleButton::textColourId,            colour (tk::colour::text::primary));
         setColour (juce::ToggleButton::tickColourId,            colour (tk::colour::text::primary));
         setColour (juce::ToggleButton::tickDisabledColourId,    colour (tk::colour::text::axis));
+        setColour (juce::TooltipWindow::backgroundColourId,     colour (tk::colour::surface::tooltip));
+        setColour (juce::TooltipWindow::textColourId,           colour (tk::colour::text::primary));
+        setColour (juce::TooltipWindow::outlineColourId,        colour (tk::colour::surface::hairline));
     }
 
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&,

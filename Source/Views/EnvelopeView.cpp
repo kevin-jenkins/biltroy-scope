@@ -430,13 +430,15 @@ ViewTheme::Summary EnvelopeView::summary() const
     if (t.nValid < 2)
         return { "Press Measure  -  Pre steps the level up and down to time how fast your plugin reacts." };
     if (t.peak < 0.5f)
-        return { "The test step didn't trigger any gain reduction  -  try a lower threshold." };
+        return ViewTheme::Summary { "The test step didn't trigger any gain reduction  -  try a lower threshold." }
+            .about (help::Topic::attackNoReduction);
 
     juce::String s = "Grabs in about " + juce::String (juce::roundToInt (binMs (t.att))) + " ms";
     s << ",  lets go in " << (t.rel < 0 ? juce::String ("more than 500 ms")
                                         : "about " + juce::String (juce::roundToInt (binMs (t.rel) - kStepDownMs)) + " ms");
     s << "  -  " << juce::String (t.peak, 1) << " dB of gain reduction on the step";
-    return { s, false, "Attack", juce::String (juce::roundToInt (binMs (t.att))), "ms" };
+    return ViewTheme::Summary { s, false, "Attack", juce::String (juce::roundToInt (binMs (t.att))), "ms" }
+        .about (help::Topic::attackTimes);
 }
 
 //==============================================================================

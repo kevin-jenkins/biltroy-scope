@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "Post/HelpText.h"
 #include <array>
 #include <cmath>
 #include <functional>
@@ -32,7 +33,7 @@ public:
         {
             auto& b = m_btn[(size_t) i];
             b.setButtonText (kLabels[i]);
-            b.setTooltip (kTooltips[i]);
+            b.setTooltip (help::withTermTips (kTooltips[i]));
             b.setClickingTogglesState (true);
             b.setRadioGroupId (7365);
             b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0)

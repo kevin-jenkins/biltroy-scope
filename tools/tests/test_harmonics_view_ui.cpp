@@ -11,6 +11,7 @@
 #include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Frame/ScopeControls.h"
+#include "Frame/ScopeSnapshot.h"
 #include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
@@ -972,4 +973,38 @@ TEST_CASE ("Harmonics in Scope: the longest aliasing line fits under the finding
         CAPTURE (line);
         CHECK (scope::theme::textWidth (font, line) <= room);
     }
+}
+
+TEST_CASE ("Harmonics: the panel's jargon is underlined where it's drawn, and hovering it says what it means")
+{
+    HarmRig r;
+    const auto img = r.snap();   // paints: the spots are where it drew
+    juce::ignoreUnused (img);
+    const auto& spots = r.v->termsForTest().spots();
+    auto has = [&spots] (help::Term t)
+    {
+        return std::any_of (spots.begin(), spots.end(), [t] (const auto& s) { return s.term == t; });
+    };
+    CHECK (has (help::Term::thdn));
+    for (const auto& s : spots)
+    {
+        CAPTURE ((int) s.term);
+        CHECK (r.v->getLocalBounds().toFloat().contains (s.area));
+    }
+    REQUIRE_FALSE (spots.empty());
+    help::TermSpots copy = r.v->termsForTest();
+    CHECK (copy.tipAt (spots.front().area.getCentre()) == help::tipFor (spots.front().term));
+
+    // Each paint starts afresh: no spot is kept twice.
+    const auto before = spots.size();
+    juce::ignoreUnused (r.snap());
+    CHECK (r.v->termsForTest().spots().size() == before);
+    CHECK (r.v->termsForTest().underline);
+
+    // A saved image leaves the hover cue out, and the window gets it back.
+    const auto saved = scope::snapshot::capture (*r.v, juce::Colours::black, 1.0f);
+    CHECK_FALSE (r.v->termsForTest().underline);
+    CHECK_FALSE (r.v->getProperties().contains (help::kSnapshotProperty));
+    juce::ignoreUnused (saved, r.snap());
+    CHECK (r.v->termsForTest().underline);
 }

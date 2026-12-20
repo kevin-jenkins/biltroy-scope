@@ -63,6 +63,7 @@ ScopeFrame::ScopeFrame (PostProcessor& p)
     wireEdits();
     addAboutButton();
     addSnapshotAndCpu();
+    addHelp();
     addAbout();
 
     syncChannelButtons();
@@ -207,6 +208,7 @@ void ScopeFrame::addAboutButton()
     {
         // The palette as saved now: another process's Scope may have changed it.
         applyPalette (UserSettings::paletteName());
+        m_explain.close();
         m_about->open (m_infoBtn->hasKeyboardFocus (false));
     };
     m_about->onClosed = [this] (bool byKeyboard)
@@ -234,6 +236,46 @@ void ScopeFrame::addSnapshotAndCpu()
     addAndMakeVisible (m_snapBtn);
     m_cpu.resetButton().setLookAndFeel (&m_controlsLaf);
     addAndMakeVisible (m_cpu);
+}
+
+// "What does this mean?": the headline opens the explanation of its verdict;
+// hovering it, or a word of jargon in it, shows a tooltip. And the window
+// that shows every control's tooltip, in the theme.
+void ScopeFrame::addHelp()
+{
+    m_headlineHelp.onClick = [this]
+    {
+        if (m_explain.isVisible()) { m_explain.close(); return; }
+        m_explain.setTopic (shownTopic());
+        m_explain.open (m_headlineHelp.hasKeyboardFocus (false));
+    };
+    m_explain.setOpener (&m_headlineHelp);
+    m_headlineHelp.tipAt = [this] (juce::Point<float> p)
+    {
+        return headlineTipAt (p + m_headlineHelp.getPosition().toFloat());
+    };
+    m_explain.onClosed = [this] (bool byKeyboard)
+    {
+        // From the keyboard, back to the headline. Otherwise only a focus left
+        // on the hidden card goes; one an outside click just gave stays.
+        if (byKeyboard && m_headlineHelp.isShowing())
+            m_headlineHelp.grabKeyboardFocus();
+        else if (auto* fc = juce::Component::getCurrentlyFocusedComponent(); fc != nullptr && m_explain.isParentOf (fc))
+            fc->giveAwayKeyboardFocus();
+    };
+    addAndMakeVisible (m_headlineHelp);
+    addChildComponent (m_explain);
+    m_explain.addComponentListener (this);
+    m_tooltips = std::make_unique<juce::TooltipWindow> (this, kTooltipDelayMs);
+    m_tooltips->setLookAndFeel (&m_controlsLaf);
+}
+
+// Over a word of jargon, its line; anywhere else on the headline, what the
+// verdict means.
+juce::String ScopeFrame::headlineTipAt (juce::Point<float> inFrame) const
+{
+    const auto term = m_headlineTerms.tipAt (inFrame);
+    return term.isNotEmpty() ? term : juce::String (help::explainer (shownTopic()).text);
 }
 
 // About, hidden until its button opens it: what this build is, the palette
@@ -333,6 +375,8 @@ ScopeFrame::~ScopeFrame()
     m_updates->removeListener (this);
     for (int i = 0; i < 2; ++i) m_about->updateCheckButton (i).setLookAndFeel (nullptr);
     m_about->removeComponentListener (this);
+    m_explain.removeComponentListener (this);
+    m_tooltips->setLookAndFeel (nullptr);
     // The window's size goes with the tabs' state; PostTabs stops every test
     // signal, the null and the gates as it goes.
     m_content.pushState (getWidth(), getHeight());
@@ -344,13 +388,14 @@ ScopeFrame::~ScopeFrame()
 
 void ScopeFrame::componentVisibilityChanged (juce::Component& c)
 {
-    if (&c != m_about.get()) return;
-    // Under the scrim, the rest of Scope is out of the screen reader's way too.
-    const bool shown = m_about->isVisible();
+    if (&c != m_about.get() && &c != &m_explain) return;
+    // Under About's scrim or beside the explanation, the rest of Scope is out
+    // of the screen reader's way too.
+    const bool shown = c.isVisible();
     for (auto* child : getChildren())
-        if (child != m_about.get())
+        if (child != &c && child != m_tooltips.get())   // a tooltip is never in the reader's way
             child->setAccessible (! shown);
-    if (onAboutShown) onAboutShown (shown);
+    if (&c == m_about.get() && onAboutShown) onAboutShown (shown);
 }
 
 void ScopeFrame::showAboutForTest (bool on)
@@ -493,7 +538,31 @@ void ScopeFrame::timerCallback()
         m_measureBtn.setToggleState (m_content.measureActive(), juce::dontSendNotification);
     m_measureBtn.setHeard (m_proc.isPreActive());
     m_content.nullView().setListenHeard (text::differenceHeard (monitor()));   // Solo's amber
+    followVerdict();
     ++m_tick;
+}
+
+// The showing tab's verdict, as the headline shows it.
+text::Verdict ScopeFrame::shownVerdict() const
+{
+    const auto& s = m_content.summary();
+    return { s.text, s.heroLabel, s.heroValue, s.heroUnit, s.warn, s.next, s.topic };
+}
+
+// What "What does this mean?" explains: the verdict on show, or what the
+// tab measures while it has none.
+help::Topic ScopeFrame::shownTopic() const
+{
+    const auto t = shownVerdict().topic;
+    return t != help::Topic::none ? t : m_content.introTopic();
+}
+
+// An open explanation follows the verdict; the headline says it to a screen reader.
+void ScopeFrame::followVerdict()
+{
+    if (m_explain.isVisible()) m_explain.setTopic (shownTopic());
+    const juce::String about (help::explainer (shownTopic()).text);
+    if (m_headlineHelp.getDescription() != about) m_headlineHelp.setDescription (about);
 }
 
 void ScopeFrame::updateSetupWarning()
@@ -680,8 +749,7 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
     f.monitor      = monitor();
     f.isTest       = m_content.activeTab() >= kFirstMeasTab;
     f.tabQuestion  = PostTabs::tabQuestion (m_content.activeTab());
-    const auto& s  = m_content.summary();
-    f.verdict      = { s.text, s.heroLabel, s.heroValue, s.heroUnit, s.warn };
+    f.verdict      = shownVerdict();
     f.delayNote    = m_content.delayNote();
     return text::headline (f);
 }
@@ -719,14 +787,14 @@ void ScopeFrame::paintHeadline (juce::Graphics& g, const HeadlineText& t)
     g.setColour (colour (questionInk));
     g.drawText (t.question, L.question, juce::Justification::centredLeft, true);
 
-    g.setFont (font (tk::font::headline));
-    g.setColour (colour (tk::colour::text::primary));   // a finding that warns says so in words, not amber
-    g.drawFittedText (t.finding, L.finding, juce::Justification::centredLeft, 1, 0.8f);
+    m_headlineTerms.clear();
+    paintFinding (g, t.finding);
 
-    g.setFont (font (tk::font::subline));
+    const auto sub = font (tk::font::subline);
+    g.setFont (sub);
     // Worth acting on: bright, as the plots' warn colour, never amber (amber means the audio is replaced).
     g.setColour (colour (t.sublineWarn ? tk::colour::text::primary : tk::colour::text::secondary));
-    g.drawText (t.subline, L.subline, juce::Justification::centredLeft, true);
+    paintSubline (g, sub, t);
 
     if (t.heroValue.isNotEmpty())
     {
@@ -747,6 +815,51 @@ void ScopeFrame::paintHeadline (juce::Graphics& g, const HeadlineText& t)
         g.setColour (colour (tk::colour::text::primary));
         g.drawFittedText (t.heroValue, value, juce::Justification::bottomRight, 1, 0.6f);
     }
+}
+
+// The finding, squeezed to fit as drawFittedText does, its jargon marked,
+// and the "?" after it that says the headline explains itself.
+void ScopeFrame::paintFinding (juce::Graphics& g, const juce::String& finding)
+{
+    const auto& L = m_layout;
+    const auto f = font (tk::font::headline);
+    g.setFont (f);
+    g.setColour (colour (tk::colour::text::primary));   // a finding that warns says so in words, not amber
+    g.drawFittedText (finding, L.finding, juce::Justification::centredLeft, 1, kFindingMinScale);
+    const int w = textWidth (f, finding);
+    const float squeeze = w > L.finding.getWidth() ? juce::jmax (kFindingMinScale, (float) L.finding.getWidth() / (float) w) : 1.0f;
+    markTerms (g, f, finding, L.finding, squeeze);
+
+    // The "?" sits after the words where there is room for it.
+    const int x = L.finding.getX() + (int) std::ceil ((float) w * squeeze) + kHelpMarkGap;
+    if (finding.isEmpty() || x + kHelpMark > L.finding.getRight()) return;
+    const auto ring = juce::Rectangle<float> ((float) x, (float) L.finding.getCentreY() - kHelpMark * 0.5f,
+                                              (float) kHelpMark, (float) kHelpMark);
+    g.setColour (colour (tk::colour::text::secondary));
+    g.drawEllipse (ring.reduced (0.5f), tk::stroke::icon);
+    g.setFont (font (tk::font::question));
+    g.drawText ("?", ring, juce::Justification::centred, false);
+}
+
+// The supporting line, cut before its next step is: what to do always shows.
+void ScopeFrame::paintSubline (juce::Graphics& g, const juce::Font& f, const HeadlineText& t)
+{
+    auto line = m_layout.subline;
+    const auto parts = text::sublineParts (f, t, line.getWidth());
+    const auto supportBox = line.removeFromLeft (parts.supportW);
+    g.drawText (parts.support, supportBox, juce::Justification::centredLeft, true);
+    markTerms (g, f, parts.support, supportBox, 1.0f);
+    if (parts.tail.isEmpty()) return;
+    g.drawText (parts.tail, line, juce::Justification::centredLeft, false);
+    markTerms (g, f, parts.tail, line, 1.0f);
+}
+
+// Each word of jargon in a line of the headline: a dotted underline, and a
+// spot its tooltip answers from.
+void ScopeFrame::markTerms (juce::Graphics& g, const juce::Font& f, const juce::String& text,
+                            juce::Rectangle<int> line, float hScale)
+{
+    help::markTerms (g, m_headlineTerms, f, text, line.toFloat(), juce::Justification::centredLeft, hScale);
 }
 
 void ScopeFrame::paintToolbar (juce::Graphics& g, const HeadlineText& t)
@@ -846,6 +959,9 @@ void ScopeFrame::resized()
     m_infoBtn->setBounds (L.about);
     m_snapBtn.setBounds (L.snapshot);
     m_cpu.setBounds (L.cpu);
+    m_headlineHelp.setBounds (L.finding.getUnion (L.subline));
+    m_explain.setBounds (getLocalBounds());
+    m_explain.setAnchor (L.finding.getUnion (L.subline));
     m_about->setBounds (getLocalBounds());
 }
 } // namespace scope

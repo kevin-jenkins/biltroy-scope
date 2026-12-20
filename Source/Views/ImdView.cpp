@@ -255,6 +255,8 @@ void ImdView::drawRow (juce::Graphics& g, int lx, int rx, int y, const juce::Str
     g.setFont (m_style.legendFont.boldened());
     g.setColour (colour);
     g.drawText (value, lx, y - 1, rx - lx, 14, juce::Justification::centredRight);
+    help::markTerms (g, m_terms, m_style.legendFont.boldened(), value,
+                     juce::Rectangle<int> (lx, y - 1, rx - lx, 14).toFloat(), juce::Justification::centredRight);
 }
 
 void ImdView::drawReadouts (juce::Graphics& g, const scope::plot::Plot& p) const
@@ -312,18 +314,23 @@ ViewTheme::Summary ImdView::summary() const
         return { "Measuring...  the first reading takes about a second." };
     const auto& r = m_res.post;
     if (! r.valid)
-        return { "Can't measure  -  the two tones aren't coming through your plugin clearly" };
+        return ViewTheme::Summary { "Can't measure  -  the two tones aren't coming through clearly" }
+            .about (help::Topic::imdNoTone).then (help::next::kCheckPasses);
     if (m_res.postAtFloor())
     {
         const auto hero = heroThd ((float) (100.0 * m_res.floorRatio()));
-        return { "Clean  -  no intermodulation above the floor (" + name + ")", false, "IMD", "<" + hero.value, hero.unit };
+        return ViewTheme::Summary { "Clean  -  no intermodulation above the floor (" + name + ")", false, "IMD", "<" + hero.value, hero.unit }
+            .about (help::Topic::imdClean);
     }
     const auto hero = heroThd ((float) r.pct());
-    return { "Adds " + postText() + " intermodulation (" + name + ")", false, "IMD", hero.value, hero.unit };
+    return ViewTheme::Summary { "Adds " + postText() + " intermodulation (" + name + ")", false, "IMD", hero.value, hero.unit }
+        .about (help::Topic::imdAdds);
 }
 
 void ImdView::paint (juce::Graphics& g)
 {
+    m_terms.clear();
+    m_terms.underline = ! help::inSnapshot (*this);
     g.fillAll (m_style.background);
     const auto p = plot();
     if (! p.isValid()) return;

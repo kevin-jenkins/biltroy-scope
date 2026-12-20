@@ -620,16 +620,29 @@ ViewTheme::Summary TransferView::summary() const
         hyst = "  -  up to " + juce::String (f.hystMaxDb, 1) + " dB different coming down (slow release or hysteresis)";
 
     if (! f.compresses)
-        return { "No compression across the measured range  -  " + dbText (f.fromDb) + " to " + dbText (f.toDb) + " dB" + floor + hyst,
-                 false, "Ratio", "1.0", ":1" };
+        return ViewTheme::Summary { "No compression across the measured range  -  " + dbText (f.fromDb) + " to " + dbText (f.toDb) + " dB" + floor + hyst,
+                                    false, "Ratio", "1.0", ":1" }.about (help::Topic::compressionNone);
 
+    // What the ratio means for a mix, only where no floor or hysteresis
+    // clause follows: the supporting line stays short enough to read.
+    const bool lastClause = floor.isEmpty() && hyst.isEmpty();
     const juce::String ratio = f.limiting ? juce::String ("limiting (output stops rising)")
-                                          : "ratio about " + juce::String (f.ratio, 1) + ":1";
+                                          : "ratio about " + juce::String (f.ratio, 1) + ":1"
+                                                + (lastClause ? ratioMeaning (f.ratio) : juce::String());
     const juce::String where = f.fromStart ? "Already compressing at " + dbText (f.kneeDb) + " dB, where the ramp starts"
                                            : "Starts compressing near " + dbText (f.kneeDb) + " dB";
-    return { where + "  -  " + ratio + floor + hyst,
-             false, "Ratio", f.limiting ? juce::String ("Limit") : juce::String (f.ratio, 1),
-             f.limiting ? "" : ":1" };
+    return ViewTheme::Summary { where + "  -  " + ratio + floor + hyst,
+                                false, "Ratio", f.limiting ? juce::String ("Limit") : juce::String (f.ratio, 1),
+                                f.limiting ? "" : ":1" }
+        .about (f.limiting ? help::Topic::compressionLimit : help::Topic::compressionRatio);
+}
+
+// How hard a ratio is, for a mix: gentle under kFirmRatio, firm under
+// kLimiterRatio, like a limiter from there; judged as shown, to a tenth.
+juce::String TransferView::ratioMeaning (double ratio)
+{
+    const double shown = std::round (ratio * 10.0) / 10.0;
+    return shown < kFirmRatio ? ", gentle" : shown < kLimiterRatio ? ", firm" : ", like a limiter";
 }
 
 //==============================================================================
