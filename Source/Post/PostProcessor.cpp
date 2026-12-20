@@ -71,7 +71,7 @@ void PostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 // samples past the read position)? True if every sample is real.
 bool PostProcessor::alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept
 {
-    const double  sr   = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const double  sr   = scope::rateOrFallback (getSampleRate());
     const int64_t fade = (int64_t) std::ceil (kListenFadeMs * 1.0e-3 * sr);
     return m_align.realFlags (numSmp, alignLag, fade, real, gateOk);
 }
@@ -157,7 +157,7 @@ void PostProcessor::setNoiseLevelDb (double db)
 
 void PostProcessor::setChannelMode (int m)
 {
-    m = juce::jlimit (0, 3, m);
+    m = juce::jlimit ((int) ChanLR, (int) ChanR, m);
     if (m_channelMode.exchange (m) == m) return;
     m_silentChannel.store (kNoSilentChannel);   // the old channel's finding, even with no audio running
     // The derived signal changed: restart what averages it, rather than
@@ -269,7 +269,7 @@ void PostProcessor::resetEnvelope()
 void PostProcessor::setStep (const scope::CmdBlock& c)
 {
     // As Pre will play them.
-    const double sr = (measSampleRate() > 0.0 ? measSampleRate() : 48000.0);
+    const double sr = scope::rateOrFallback (measSampleRate());
     if (m_asked.askStep (c, sr)) resetEnvelope();
 }
 
@@ -671,9 +671,9 @@ void PostProcessor::updateBlockRms (const AnaBlock& in)
 {
     const double postMs = validMeanSquare (m_anaPost.data(), in.numSmp);
     if (postMs < 0.0) return;   // held: nothing valid from the plugin
-    const float postDb = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (postMs), 1.0e-6f));
+    const float postDb = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (postMs), kRmsFloor));
 
-    float preDb    = -90.0f;
+    float preDb    = kRmsSilentDb;
     bool  preValid = false;
     if (in.preSmp > 0)
     {
@@ -686,7 +686,7 @@ void PostProcessor::updateBlockRms (const AnaBlock& in)
         }
         else
         {
-            preDb   = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (preMs), 1.0e-6f));
+            preDb   = 20.0f * std::log10 (juce::jmax ((float) std::sqrt (preMs), kRmsFloor));
             preValid = true;
         }
     }
@@ -737,7 +737,7 @@ bool PostProcessor::preLevels (const AnaBlock& in, scope::ChannelSilence::Levels
 void PostProcessor::playDifference (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const bool   listen = m_nullListen.load() && m_nullActive.load() && ! isNonRealtime();
-    const double sr     = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const double sr     = scope::rateOrFallback (getSampleRate());
     // Nothing to play (and so nothing written): the buffer isn't touched.
     const bool   quiet  = ! listen && m_listen.mix() <= 0.0f;
     m_listen.play (quiet ? nullptr : buffer.getArrayOfWritePointers(), buffer.getNumChannels(), in.numSmp, m_anaNull.data(),
@@ -758,7 +758,7 @@ void PostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, 
         m_baStopped += (juce::int64) in.numSmp;
     else
     {
-        const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+        const double sr = scope::rateOrFallback (getSampleRate());
         if (m_baStopped > 0 && m_baStopped >= (juce::int64) (0.25 * sr))
             m_ba.forgetMatch();
         m_baStopped = 0;

@@ -39,7 +39,7 @@ public:
     juce::AudioProcessorEditor* createEditor()       override { return nullptr; }
 
     // Returns true if the Post role has set a heartbeat within the last second.
-    bool isPostConnected() const { return m_ipc.isPostAlive (1000u); }
+    bool isPostConnected() const { return m_ipc.isPostAlive (scope::kPostConnectedMs); }
     bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam
     void setIpcClockForTest (const uint32_t* nowMs) { m_ipc.setClockForTest (nowMs); }   // test seam
 

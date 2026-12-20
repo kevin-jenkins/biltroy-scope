@@ -16,6 +16,9 @@ namespace Names
     inline constexpr const char* kSearching    = "Searching for the first Scope...";
     inline constexpr const char* kVersionClash = "Can't reach the other Biltroy Scope: a different version is loaded somewhere. Update both, then restart the host.";
     inline constexpr const char* kTwoPres      = "Two Biltroy Scopes are sending. Only the first one is used: remove the other.";
+    // A host block larger than Scope analyzes: these go either side of that size, in samples.
+    inline constexpr const char* kHostBlockTooLarge    = "The host buffer is over ";
+    inline constexpr const char* kHostBlockTooLargeFix = " samples, so part of each block isn't analyzed. Use a smaller buffer.";
     inline constexpr const char* kPluginOutputInvalid = "Your plugin is outputting invalid samples (NaN, Inf or a runaway level). Readings are held at the last good measurement.";
     inline constexpr const char* kNoPreSignal  = "No Pre signal - insert a Biltroy Scope before this plugin";
     // Where the test-signal controls are: Scope's dock, bottom right, on TEST tabs only.

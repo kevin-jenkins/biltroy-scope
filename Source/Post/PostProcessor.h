@@ -15,6 +15,7 @@
 #include <functional>
 #include <complex>
 #include "Transport/SharedMemoryBlock.h"   // portable IPC (windows.h / POSIX shm live here)
+#include "Dsp/Constants.h"
 #include "Engines/Analysis.h"
 #include "Engines/LagTracker.h"
 #include "References.h"
@@ -82,11 +83,14 @@ public:
     // The capture ring the views drain (CaptureRing.h).
     static constexpr int kCaptureRingLen = scope::CaptureRing::kLen;
 
-    // Per-block RMS levels, published for the dynamics display.
+    // Per-block RMS levels, published for the dynamics display. A side with
+    // no level yet reads kRmsSilentDb; a block's RMS is floored at kRmsFloor.
+    static constexpr float kRmsSilentDb = -90.0f;
+    static constexpr float kRmsFloor    = 1.0e-6f;
     struct RmsPair
     {
-        float preDb   = -90.0f;
-        float postDb  = -90.0f;
+        float preDb   = kRmsSilentDb;
+        float postDb  = kRmsSilentDb;
         bool  preValid = false;  // false when Pre is not connected
     };
 
@@ -585,7 +589,7 @@ public:
     bool isStereoMeasureBlocked() const { return m_stereoMeasBlocked.load(); }
 
     // True if a second PlugNspectr Pre was turned away in the last second.
-    bool isSecondPreActive() const { return m_ipc.isPreConflict (1000u); }
+    bool isSecondPreActive() const { return m_ipc.isPreConflict (scope::kPreConflictWindowMs); }
     void setIpcClockForTest (const uint32_t* nowMs) { m_ipc.setClockForTest (nowMs); }   // test seam
     bool ipcOpenForTest() const { return m_ipc.isOpen(); }   // test seam
 
@@ -787,7 +791,7 @@ private:
 
     //==========================================================================
     scope::ToneSpectrum                    m_tone { ChanLR };   // the Tone tab's spectra (ToneSpectrum.h)
-    std::atomic<float>                   m_postInputDb { -120.0f };
+    std::atomic<float>                   m_postInputDb { scope::kNoDataDb };
     scope::ChannelSilence                  m_channelSilence;   // audio thread only
     std::atomic<int>                     m_silentChannel { kNoSilentChannel };   // the mode found silent, or none
     static constexpr int                 kNoSilentChannel = -1;

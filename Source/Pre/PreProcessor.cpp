@@ -6,6 +6,7 @@
 
 #include "PreProcessor.h"
 
+#include "Dsp/Constants.h"
 #include "Engines/SweepPlan.h"   // the sweep Post analyses, by path: one plan for both
 
 #include <cstring>   // std::memcpy
@@ -68,7 +69,7 @@ void PreProcessor::measureInput (const juce::AudioBuffer<float>& buffer)
     }
     m_levelSum   += sq / (double) chans;
     m_levelCount += n;
-    const double sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+    const double sr = scope::rateOrFallback (getSampleRate());
     if (m_levelCount < (int) (sr * 0.05)) return;
     double rms = std::sqrt (m_levelSum / (double) m_levelCount);
     m_levelSum = 0.0;
@@ -93,7 +94,7 @@ void PreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     if (! m_testCmd)
     {
-        const bool owner = m_ipc.claimPre (m_instanceId, 500u);
+        const bool owner = m_ipc.claimPre (m_instanceId, scope::kHeartbeatTimeoutMs);
         m_idle.store (m_ipc.isOpen() && ! owner);
         if (! owner) { m_sending.store (false); return; }
     }
