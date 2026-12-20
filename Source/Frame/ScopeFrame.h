@@ -28,6 +28,7 @@
 #include "MeasureButton.h"
 #include "FrameText.h"
 #include "ScopeExplain.h"
+#include "HeadlineHold.h"
 
 namespace scope
 {
@@ -101,6 +102,11 @@ public:
     void                         tickForTest()               { timerCallback(); }
     void                         followVerdictForTest()      { followVerdict(); }
     help::Topic                  shownTopicForTest() const   { return shownTopic(); }
+    // The headline hold's clock, in milliseconds (the real one by default).
+    void setHeadlineClockForTest (std::function<double()> c) { m_headlineClock = std::move (c); }
+    // A clock an hour on at every look: each tick's verdict shows by the next, as with no hold.
+    void skipHeadlineHoldForTest() { setHeadlineClockForTest ([t = 0.0]() mutable { return t += 3.6e6; }); }
+    void syncHeadlineForTest() { syncHeadline(); }   // the hold's look a tick takes
     // How often a tick found the frame changed and repainted for it.
     int                          frameChangesForTest() const { return m_frameChanges; }
     void                         showAboutForTest (bool on);
@@ -167,6 +173,8 @@ private:
     text::Monitor monitor() const;   // what may be changing what you hear, as the engine reports it
     void updateChannelEnable();
     void updateSetupWarning();
+    void syncHeadline();   // the shown verdict, through the hold; at once for a new view
+    text::Verdict tabVerdict() const;   // the showing tab's verdict now, before the hold
     void paintTitleBar (juce::Graphics&);
     void paintHeadline (juce::Graphics&, const HeadlineText&);
     void paintFinding (juce::Graphics&, const juce::String& finding);
@@ -219,6 +227,9 @@ private:
     text::Louder m_louder = text::Louder::neither; // the louder side, with hysteresis
     text::Match  m_match;                          // the match it was decided from
     int          m_frameChanges = 0;
+    headline::HeadlineHold     m_headline;               // the verdict on screen
+    PostTabs::SummarySource    m_headlineSource;         // what it is a verdict of
+    std::function<double()>    m_headlineClock = [] { return juce::Time::getMillisecondCounterHiRes(); };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ScopeFrame)
 };

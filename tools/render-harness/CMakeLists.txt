@@ -134,6 +134,8 @@ target_sources(ScopeTests PRIVATE
     "${TESTS_DIR}/test_update_check.cpp"
     "${TESTS_DIR}/test_scope_frame.cpp"
     "${TESTS_DIR}/test_scope_frame_text.cpp"
+    "${TESTS_DIR}/test_headline_hold.cpp"
+    "${TESTS_DIR}/test_verdict_edges.cpp"
     "${TESTS_DIR}/test_scope_panel_text.cpp"
     "${TESTS_DIR}/test_help_text.cpp"
     "${SRC_DIR}/Plugin/ScopeProcessor.cpp"

@@ -228,7 +228,23 @@ void OscilloscopeView::update()
 {
     if (! isVisible() || ! m_moment.hasAudio()) return;
     if (m_moment.tick (m_clock(), m_proc.getPostInputDb(), m_frozen, m_display == Display::Curve))
+    {
         pairShown();
+        judge();
+    }
+}
+
+float OscilloscopeView::levelChangeDb() const
+{
+    const auto& pre = m_moment.shapePre();
+    const auto& post = m_moment.shapePost();
+    return (pre.rms > kAudibleRms && post.rms > kAudibleRms) ? 20.0f * std::log10 (post.rms / pre.rms) : 0.0f;
+}
+
+void OscilloscopeView::judge()
+{
+    if (! m_moment.hasMoment()) { m_verdict = {}; return; }   // nothing held: the next moment starts over
+    m_verdict = scope::WaveformVerdict::next (m_verdict, { m_moment.shapePre(), m_moment.shapePost(), levelChangeDb() });
 }
 
 juce::String OscilloscopeView::titleTech() const
@@ -243,6 +259,7 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
     m_moment.setMomentForTest (pre, post);
     m_checked = {};
     if (m_moment.hasMoment()) pairShown();
+    judge();
     repaint();
 }
 
@@ -481,25 +498,23 @@ ViewTheme::Summary OscilloscopeView::summary() const
                                         + juce::String (juce::Decibels::gainToDecibels (m_moment.shapePre().peak), 1) + " dBFS" + advice,
                                     false, "Output peak", outPk, "dBFS" }.about (help::Topic::waveSilent);
 
-    if (m_moment.shapePost().peak >= 0.999f)
+    if (m_verdict.clipping)
         return ViewTheme::Summary { "Hitting 0 dBFS  -  the tops are being cut off (clipping)" + advice, true,
                                     "Output peak", outPk, "dBFS" }
             .about (help::Topic::waveClipping).then (help::next::kTurnDownOutput);
 
     using scope::analysis::ShapeChange;
-    const float levelDb = (m_moment.shapePre().rms > kAudibleRms && m_moment.shapePost().rms > kAudibleRms)
-                        ? 20.0f * std::log10 (m_moment.shapePost().rms / m_moment.shapePre().rms) : 0.0f;
     juce::String head;
     auto topic = help::Topic::waveUnchanged;
-    switch (scope::analysis::classifyShape (m_moment.shapePre(), m_moment.shapePost()))
+    switch (m_verdict.shape)
     {
         case ShapeChange::HardClip: head = "Flat tops  -  hard clipping squares off the peaks"; topic = help::Topic::waveHardClip; break;
         case ShapeChange::Rounded:  head = "Rounds off the peaks  -  soft clipping or saturation"; topic = help::Topic::waveRounded; break;
         case ShapeChange::Sharper:  head = "Sharper peaks than the input  -  adds edges or transients"; topic = help::Topic::waveSharper; break;
         case ShapeChange::Unchanged:
-            head = std::abs (levelDb) >= 0.5f
-                 ? "Shape unchanged  -  just " + juce::String (std::abs (levelDb), 1) + " dB "
-                   + (levelDb < 0.0f ? "quieter" : "louder")
+            head = m_verdict.level != 0
+                 ? "Shape unchanged  -  just " + ViewTheme::fmtSentenceDb (std::abs (levelChangeDb())) + " dB "
+                   + (m_verdict.level < 0 ? "quieter" : "louder")
                  : juce::String ("Shape unchanged");
             break;
     }

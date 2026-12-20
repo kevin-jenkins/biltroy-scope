@@ -285,6 +285,18 @@ void TransferView::update()
     m_proc.getTransfer (m_tr);
     m_curveRamp = m_proc.rampMeasuredDb();
     m_slots.refresh (storable());
+    judge();
+}
+
+// The ratio's meaning, held; a new ramp or an emptied curve starts afresh.
+// Limiting or no compression names no meaning, and keeps what was held.
+void TransferView::judge()
+{
+    const auto f = fit();
+    if (! f.measured || m_curveRamp != m_verdictRamp) m_verdict = {};
+    m_verdictRamp = m_curveRamp;
+    if (f.measured && f.compresses && ! f.limiting)
+        m_verdict = scope::TransferVerdict::next (m_verdict, f.ratio);
 }
 
 // The fit reads the bins the curves' ramp filled.
@@ -628,7 +640,7 @@ ViewTheme::Summary TransferView::summary() const
     const bool lastClause = floor.isEmpty() && hyst.isEmpty();
     const juce::String ratio = f.limiting ? juce::String ("limiting (output stops rising)")
                                           : "ratio about " + juce::String (f.ratio, 1) + ":1"
-                                                + (lastClause ? ratioMeaning (f.ratio) : juce::String());
+                                                + (lastClause ? ratioMeaning (m_verdict) : juce::String());
     const juce::String where = f.fromStart ? "Already compressing at " + dbText (f.kneeDb) + " dB, where the ramp starts"
                                            : "Starts compressing near " + dbText (f.kneeDb) + " dB";
     return ViewTheme::Summary { where + "  -  " + ratio + floor + hyst,
@@ -639,10 +651,23 @@ ViewTheme::Summary TransferView::summary() const
 
 // How hard a ratio is, for a mix: gentle under kFirmRatio, firm under
 // kLimiterRatio, like a limiter from there; judged as shown, to a tenth.
+// Near an edge, until the ratio settles on one side, none.
+juce::String TransferView::ratioMeaning (const scope::TransferVerdict& v)
+{
+    using M = scope::TransferVerdict::Meaning;
+    switch (v.meaning())
+    {
+        case M::gentle:  return ", gentle";
+        case M::firm:    return ", firm";
+        case M::limiter: return ", like a limiter";
+        case M::none:    break;
+    }
+    return {};
+}
+
 juce::String TransferView::ratioMeaning (double ratio)
 {
-    const double shown = std::round (ratio * 10.0) / 10.0;
-    return shown < kFirmRatio ? ", gentle" : shown < kLimiterRatio ? ", firm" : ", like a limiter";
+    return ratioMeaning (scope::TransferVerdict::next ({}, ratio));
 }
 
 //==============================================================================

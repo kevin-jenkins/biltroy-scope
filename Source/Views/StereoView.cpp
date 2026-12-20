@@ -25,6 +25,7 @@ void StereoView::resized()
 void StereoView::reset()
 {
     m_proc.resetStereo();
+    m_verdict = {};
     m_gonio.clear();
     repaint();
 }
@@ -58,6 +59,7 @@ void StereoView::consumeCapture (const CaptureChunk& cap)
 void StereoView::update()
 {
     m_proc.getStereo (m_st);
+    judge();
 
     m_smooth.apply (m_st.widthPre,  m_st.valid, m_dWidthPre);
     m_smooth.apply (m_st.widthPost, m_st.valid, m_dWidthPost);
@@ -573,6 +575,12 @@ int StereoView::laneAt (juce::Point<float> p) const
     return -1;
 }
 
+void StereoView::judge()
+{
+    m_verdict = scope::StereoVerdict::next (m_verdict, { m_st.bbWidthPost - m_st.bbWidthPre, m_st.bbCorrPost,
+                                                         m_st.monoLossPost, m_st.monoLossPre - m_st.monoLossPost });
+}
+
 ViewTheme::Summary StereoView::summary() const
 {
     if (! m_st.stereoSource)
@@ -591,13 +599,12 @@ ViewTheme::Summary StereoView::summary() const
     {
         const float d = m_st.bbWidthPost - m_st.bbWidthPre;
         hero = ViewTheme::fmtSigned (d);
-        s = std::abs (d) < 1.0f ? juce::String ("Stereo width unchanged")
-          : juce::String (d > 0.0f ? "Wider by " : "Narrower by ") + juce::String (std::abs (d), 1) + " dB";
+        s = m_verdict.width == 0 ? juce::String ("Stereo width unchanged")
+          : juce::String (m_verdict.width > 0 ? "Wider by " : "Narrower by ") + ViewTheme::fmtSentenceDb (std::abs (d)) + " dB";
     }
 
-    const float monoDrop = m_st.monoLossPre - m_st.monoLossPost;   // extra dB lost when summed
-    if (m_st.bbCorrPost < 0.0f || (m_st.monoLossPost < -3.0f && monoDrop > 1.0f))
-        return ViewTheme::Summary { s + "  -  careful: loses " + juce::String (-m_st.monoLossPost, 1) + " dB in mono",
+    if (m_verdict.warns())
+        return ViewTheme::Summary { s + "  -  careful: loses " + ViewTheme::fmtSentenceDb (-m_st.monoLossPost) + " dB in mono",
                                     true, "Width change", hero, hero.isEmpty() ? "" : "dB" }
             .about (help::Topic::stereoMonoLoss).then (help::next::kNarrowOrPhase);
     return ViewTheme::Summary { s + "  -  safe in mono", false, "Width change", hero, hero.isEmpty() ? "" : "dB" }

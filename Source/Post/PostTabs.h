@@ -69,6 +69,21 @@ public:
     int  activeTab() const noexcept { return m_activeTab; }
     // The active tab's view, and its numbers if it exports any.
     juce::Component& activeView();
+    const juce::Component& activeView() const { return const_cast<PostTabs*> (this)->activeView(); }
+    // What the active view's verdict is of, beside the view itself: the
+    // analysis channel, and the Harmonics and EQ curve tabs' other modes
+    // (the alias scan, the curve by level). A change is a new verdict, as a tab switch is.
+    struct SummarySource
+    {
+        const juce::Component* view = nullptr;
+        int  channel = 0;
+        bool scan = false, byLevel = false;
+        bool operator== (const SummarySource& o) const
+        { return view == o.view && channel == o.channel && scan == o.scan && byLevel == o.byLevel; }
+        bool operator!= (const SummarySource& o) const { return ! (*this == o); }
+    };
+    SummarySource summarySource() const
+    { return { &activeView(), m_proc.getChannelMode(), m_harmView.scanMode(), m_linearView.byLevel() }; }
     const scope::exporting::Source* activeExport();
     static const char* tabQuestion (int tab);
     static bool toneFreqOn  (int tab);   // TONE and Test Tone belong to this tab

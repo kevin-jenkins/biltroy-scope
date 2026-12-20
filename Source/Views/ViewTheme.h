@@ -133,6 +133,18 @@ namespace ViewTheme
     {
         return fmtSigned (v, dec) + " dB";
     }
+    // A level in a headline sentence: from kSentenceDbStepFrom up, to the
+    // nearest kSentenceDbStep, so the sentence doesn't follow every tenth of
+    // a dB the reading wobbles by (the hero keeps its tenths); under it, to
+    // the tenth, where a tenth is most of the reading. "0.2", "3.5", "4.0".
+    static constexpr float kSentenceDbStep     = 0.5f;
+    static constexpr float kSentenceDbStepFrom = 1.0f;
+    static inline juce::String fmtSentenceDb (float v)
+    {
+        const float step = std::abs (v) >= kSentenceDbStepFrom ? kSentenceDbStep : 0.1f;
+        const float r = std::round (v / step) * step;
+        return juce::String (r == 0.0f ? 0.0f : r, 1);
+    }
     static inline juce::String fmtPct (float v)
     {
         return juce::String (v, v < 0.1f ? 3 : (v < 1.0f ? 2 : 1)) + "%";

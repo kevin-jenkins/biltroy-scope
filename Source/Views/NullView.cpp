@@ -42,6 +42,9 @@ void NullView::update()
     const auto noteWas = listenNote();
     m_proc.getNull (m_res);
     settleDepth();
+    if (m_res.frames < m_verdictFrames) m_verdict = {};   // a new session: no verdict carried over
+    m_verdictFrames = m_res.frames;
+    m_verdict = scope::NullVerdict::next (m_verdict, m_res);
     if (listenNote() != noteWas) repaint (noteArea());
 }
 
@@ -275,7 +278,7 @@ ViewTheme::Summary NullView::summary() const
         return { scope::channelSilentText (m_proc.getChannelMode()) };
     if (! m_lagLocked)
         return { "Finding the plugin's delay  -  play music with some movement; the null needs Pre and Post lined up" };
-    const auto h = scope::nullHeadline (m_res);
+    const auto h = scope::nullHeadline (m_res, m_verdict);
     if (! h.hasDepth) return { h.text };
     return ViewTheme::Summary { h.text, false, "Null depth", juce::String (juce::roundToInt (h.depthDb)), "dB" }.about (h.topic);
 }

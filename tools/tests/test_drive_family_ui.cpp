@@ -449,6 +449,7 @@ namespace
 // the frame's headline is refreshed on the tick, not by a click.
 void checkHeadlineFits (E& e, const juce::String& finding)
 {
+    e.skipHeadlineHoldForTest();   // the verdict this state gives, not the hold's timing
     settle (e);
     const auto t = e.headlineText();
     CHECK (t.finding == finding);

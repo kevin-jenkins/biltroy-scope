@@ -142,12 +142,15 @@ namespace scope::analysis
     // Thresholds tuned on a sine: a hard clip of even 1 dB holds 20%+ of the
     // cycle at the peak, tanh saturation ~3% at moderate drive; tanh rounds the
     // crest by ~0.4 dB already at light drive.
+    inline constexpr float kHardClipFlatRise = 0.15f;   // more of the cycle held at the peak: hard clipping
+    inline constexpr float kRoundedCrestDb   = 0.4f;    // a crest this much lower: rounded
+    inline constexpr float kSharperCrestDb   = 1.0f;    // this much higher: sharper
     inline ShapeChange classifyShape (const Shape& pre, const Shape& post)
     {
         const float crestDelta = post.crestDb - pre.crestDb;
-        if (post.flat - pre.flat > 0.15f) return ShapeChange::HardClip;
-        if (crestDelta < -0.4f)          return ShapeChange::Rounded;
-        if (crestDelta >  1.0f)          return ShapeChange::Sharper;
+        if (post.flat - pre.flat > kHardClipFlatRise) return ShapeChange::HardClip;
+        if (crestDelta < -kRoundedCrestDb)            return ShapeChange::Rounded;
+        if (crestDelta >  kSharperCrestDb)            return ShapeChange::Sharper;
         return ShapeChange::Unchanged;
     }
 

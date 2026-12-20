@@ -5,6 +5,7 @@
 #include "Post/PostProcessor.h"
 #include "Engines/Analysis.h"
 #include "Engines/TransferFit.h"
+#include "TransferVerdict.h"
 #include "ViewOptions.h"
 #include "ViewCommon.h"
 #include "Post/State.h"
@@ -35,8 +36,12 @@ public:
     // Input level, then each curve drawn (live and stored): its output and gain.
     scope::exporting::Table exportTable() const override;
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
-    // How the headline names a ratio's strength (x:1): gentle, firm, then like a limiter.
-    static constexpr double kFirmRatio = 3.0, kLimiterRatio = 8.0;
+    // How the headline names a ratio's strength (x:1): gentle, firm, then
+    // like a limiter, as the verdict holds it; with a ratio, as a first
+    // judgement of it.
+    static constexpr double kFirmRatio    = scope::TransferVerdict::kFirmRatio;
+    static constexpr double kLimiterRatio = scope::TransferVerdict::kLimiterRatio;
+    static juce::String ratioMeaning (const scope::TransferVerdict& v);
     static juce::String ratioMeaning (double ratio);
 
     bool isMeasureActive() const override { return m_measureActive; }
@@ -99,7 +104,7 @@ public:
     // Test seams: the curves as if measured, and where the plots are.
     // setTransferForTest's curves read as measured with the current ramp.
     void setTransferForTest (const PostProcessor::TransferResult& t)
-    { m_tr = t; m_curveRamp = { m_ramp.startDb, m_ramp.endDb }; repaint(); }
+    { m_tr = t; m_curveRamp = { m_ramp.startDb, m_ramp.endDb }; judge(); repaint(); }
     scope::TransferFit fitForTest() const { return fit(); }
     juce::Rectangle<float> levelPlotRectForTest() const;
     juce::Rectangle<float> levelPlotAreaForTest() const { return levelPlot().area(); }   // Scope: the plot with its title
@@ -194,6 +199,9 @@ private:
     PostProcessor& m_proc;
     PostProcessor::TransferResult m_tr;
     std::pair<double, double> m_curveRamp { -60.0, 0.0 };   // the ramp m_tr was measured with
+    scope::TransferVerdict m_verdict;                        // the ratio's meaning, with hysteresis
+    std::pair<double, double> m_verdictRamp { 0.0, 0.0 };    // the ramp m_verdict was judged on
+    void judge();                                            // m_verdict from the curve now
     Ramp m_ramp;
 
     juce::TextButton m_measureBtn { "Measure" };

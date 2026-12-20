@@ -40,7 +40,7 @@ struct ScanRig
 {
     std::unique_ptr<P> p = prepared();
     std::unique_ptr<PostUi> e = openPostUi (*p);
-    ScanRig() { e->selectTabForTest (PostTabs::TabHarmonics); }
+    ScanRig() { e->skipHeadlineHoldForTest(); e->selectTabForTest (PostTabs::TabHarmonics); }   // each frame's verdict, not the hold's
     HarmonicsView& view() { return e->content().harmonicsView(); }
 
     // One frame of whatever tone Pre is told to play, at the level it is

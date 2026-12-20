@@ -15,11 +15,13 @@
 #include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
+#include "post_ui.h"
 using scopetest::countExact;
 using scopetest::countHue;
 
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <vector>
@@ -932,10 +934,19 @@ TEST_CASE ("Harmonics: the headline says whether aliasing may be heard, by the l
     CHECK_FALSE (hinted());
 
     // Likely heard: its number never rounds to the -60 dB line; may be, to the nearest dB.
+    // Each reached from its own side: within the band of the -60 dB edge
+    // (HarmonicsVerdict) a reading keeps the verdict it came with.
+    r.v->setResultForTest (at (2000.0, { { 8460.0, -50.0, 59 } }));
     r.v->setResultForTest (at (2000.0, { { 8460.0, -59.6, 59 } }));
     CHECK (subline() == "aliasing likely audible: 8.5 kHz, 59 dB below the tone");
+    r.v->setResultForTest (at (2000.0, { { 8460.0, -70.0, 59 } }));
     r.v->setResultForTest (at (2000.0, { { 8460.0, -60.4, 59 } }));
     CHECK (subline() == "aliasing may be audible: 8.5 kHz, 60 dB below the tone");
+
+    // Held as likely within the -60 dB band: the number is still the fold's own.
+    r.v->setResultForTest (at (2000.0, { { 8460.0, -50.0, 59 } }));
+    r.v->setResultForTest (at (2000.0, { { 8460.0, -61.9, 59 } }));
+    CHECK (subline() == "aliasing likely audible: 8.5 kHz, 62 dB below the tone");
 
     // Just under 16 kHz: to one place, never the line itself.
     r.v->setResultForTest (at (2000.0, { { 15600.0, -55.0, 9 } }));
@@ -1007,4 +1018,159 @@ TEST_CASE ("Harmonics: the panel's jargon is underlined where it's drawn, and ho
     CHECK_FALSE (r.v->getProperties().contains (help::kSnapshotProperty));
     juce::ignoreUnused (saved, r.snap());
     CHECK (r.v->termsForTest().underline);
+}
+
+//==============================================================================
+// The calm headline, through Scope's window: the frame shows the Harmonics
+// verdict through its hold, on a clock the test moves a tick at a time.
+namespace
+{
+struct CalmRig
+{
+    PostProcessor p;
+    std::unique_ptr<PostUi> e;
+    double nowMs = 0.0;
+    CalmRig()
+    {
+        p.setRateAndBufferSizeDetails (scopetest::kSR, scopetest::kBlk);
+        p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
+        p.setTestPreActive (true);
+        e = openPostUi (p);
+        e->setHeadlineClockForTest ([this] { return nowMs; });
+        e->selectTabForTest (PostTabs::TabHarmonics);
+        e->setToneActiveForTest (true);
+        run (100.0);   // whatever the engine has read so far, before a test's own result
+    }
+    HarmonicsView& view() { return e->content().harmonicsView(); }
+    // The plugin folding back one tone at `db` under it, at 8.46 kHz.
+    void foldAt (double db)
+    {
+        auto r = harmResult();
+        r.pre.aliasRead = r.post.aliasRead = true;
+        putFolds (r.post, { { 8460.0, db, 59 } });
+        view().setResultForTest (r);
+    }
+    // The window's ticks over `ms`, at 60 Hz, each after `each` (if any).
+    void run (double ms, const std::function<void()>& each = {})
+    {
+        for (const double end = nowMs + ms; nowMs < end; nowMs += 1000.0 / 60.0)
+        {
+            if (each) each();
+            e->tickForTest();
+        }
+    }
+    juce::String shown() const
+    {
+        const auto t = e->headlineText();
+        return t.finding + " | " + t.subline + (t.sublineWarn ? " | warn" : "");
+    }
+};
+} // namespace
+
+TEST_CASE ("Calm headline in Scope's window: a fold at the -60 dB edge keeps the headline steady")
+{
+    CalmRig r;
+    r.foldAt (-55.0);
+    r.run (2000.0);
+    const auto steady = r.shown();
+    CAPTURE (steady);
+    REQUIRE (steady.contains ("aliasing likely audible"));
+    REQUIRE (steady.endsWith ("| warn"));
+
+    // Back and forth across the edge, a reading each tick, for 10 s: the
+    // words and the warning stay; only the number in them may refresh, once
+    // a second at most.
+    using scope::headline::verdictKey;
+    bool flip = false;
+    juce::StringArray seen;
+    juce::String last = steady;
+    int refreshes = 0;
+    r.run (10000.0, [&]
+    {
+        r.foldAt ((flip = ! flip) ? -59.0 : -61.0);
+        seen.addIfNotAlreadyThere (verdictKey (r.shown()));
+        if (r.shown() != last) { ++refreshes; last = r.shown(); }
+    });
+    CAPTURE (seen.joinIntoString ("\n"));
+    CHECK (seen.size() == 1);
+    CHECK (verdictKey (r.shown()) == verdictKey (steady));
+    CHECK (refreshes <= (int) (10000.0 / scope::headline::kSentenceNumbersMs) + 1);
+}
+
+TEST_CASE ("Calm headline in Scope's window: a warning that clears stays kWarnLingerMs, then the new verdict shows")
+{
+    CalmRig r;
+    r.foldAt (-55.0);
+    r.run (4000.0);
+    REQUIRE (r.shown().endsWith ("| warn"));
+
+    r.foldAt (-70.0);   // may be heard: no warning
+    r.run (scope::headline::kWarnLingerMs - 100.0);
+    CHECK (r.shown().contains ("aliasing likely audible"));
+    r.run (200.0);
+    CAPTURE (r.shown());
+    CHECK (r.shown().contains ("aliasing may be audible"));
+    CHECK_FALSE (r.shown().endsWith ("| warn"));
+}
+
+TEST_CASE ("Calm headline in Scope's window: a tab switch shows the new tab's verdict at once, never the old one's")
+{
+    CalmRig r;
+    r.foldAt (-55.0);
+    r.run (4000.0);
+    const auto harmonics = r.e->headlineText().finding;
+    REQUIRE (harmonics.startsWith ("Adds mostly"));
+
+    r.e->selectTabForTest (PostTabs::TabStereo);
+    const auto stereo = r.e->content().stereoView().summary().text.upToFirstOccurrenceOf ("  -  ", false, false);
+    CHECK (r.e->headlineText().finding == stereo);   // before any tick
+    r.run (100.0);
+    CHECK (r.e->headlineText().finding != harmonics);
+
+    // And back: Harmonics' own text at once (its tone stopped on the way out).
+    r.e->selectTabForTest (PostTabs::TabHarmonics);
+    const auto back = r.view().summary().text.upToFirstOccurrenceOf ("  -  ", false, false);
+    CHECK (r.e->headlineText().finding == back);
+    CHECK (back != stereo);
+}
+
+TEST_CASE ("Harmonics: a new tone carries no verdict over: the harmonic that leads now is named")
+{
+    HarmRig r;
+    auto leading = [] (double h2Db, double h3Db)
+    {
+        auto res = harmResult();
+        res.post.amp[1] = belowTone (0.5, h2Db);
+        res.post.amp[2] = belowTone (0.5, h3Db);
+        return res;
+    };
+    r.v->setResultForTest (leading (-40.0, -30.0));
+    CHECK (r.v->summary().text.startsWith ("Adds mostly the 3rd harmonic"));
+    r.v->setResultForTest (leading (-38.5, -40.0));   // the 2nd 1.5 dB over: within the band, the 3rd is kept
+    CHECK (r.v->summary().text.startsWith ("Adds mostly the 3rd harmonic"));
+    r.v->setToneActive (false);
+    r.v->setToneActive (true);                         // another plugin, say
+    r.v->setResultForTest (leading (-38.5, -40.0));
+    CHECK (r.v->summary().text.startsWith ("Adds mostly the 2nd harmonic"));
+}
+
+TEST_CASE ("Calm headline in Scope's window: a channel or a mode change is a new verdict's source, as a tab switch is")
+{
+    // The frame resets its hold whenever PostTabs::summarySource() changes
+    // (ScopeFrame::syncHeadline), as on a tab switch, tested above.
+    CalmRig r;
+    auto& tabs = r.e->content();
+    auto was = tabs.summarySource();
+    r.p.setChannelMode (PostProcessor::ChanSide);
+    CHECK (tabs.summarySource() != was);
+    was = tabs.summarySource();
+    r.view().setScanMode (true);
+    CHECK (tabs.summarySource() != was);
+    was = tabs.summarySource();
+    r.e->setLinearCurvesForTest (LinearView::CurvesLevels);
+    CHECK (tabs.summarySource() != was);
+
+    // And the frame shows the new source's text at once.
+    r.run (50.0);
+    CHECK (r.e->headlineText().finding == tabs.summary().text.upToFirstOccurrenceOf ("  -  ", false, false));
 }
