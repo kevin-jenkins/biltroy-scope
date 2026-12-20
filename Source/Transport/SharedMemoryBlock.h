@@ -89,7 +89,8 @@ inline juce::String segmentNameFor (uint32_t layoutVersion)
 // A Pre or Post whose heartbeat is older than this has stopped.
 inline constexpr uint32_t kHeartbeatTimeoutMs = 500;
 
-// Pre shows Post as connected while Post's heartbeat is newer than this.
+// Pre shows Post as connected while Post's heartbeat is newer than this:
+// longer than kHeartbeatTimeoutMs, so the readout lags a stop by up to a second.
 inline constexpr uint32_t kPostConnectedMs = 1000;
 
 // Post warns of a second Pre while one was turned away within this.

@@ -136,6 +136,7 @@ public:
     };
     static constexpr const char* kBandNames[3]   = { "Lows", "Mids", "Highs" };
     static constexpr double      kBandEdgesHz[4] = { 20.0, 250.0, 4000.0, 20000.0 };
+    static_assert (std::size (kBandEdgesHz) == std::size (kBandNames) + 1, "an edge either side of each band");
 
     NullEngine()
     {
@@ -408,7 +409,7 @@ private:
     {
         const double binHz = sr / kFftSize;
         const int k0 = juce::jlimit (1, kNumBins - 1, (int) std::ceil  (kBandEdgesHz[0] / binHz));
-        const int k1 = juce::jlimit (k0, kNumBins - 1, (int) std::floor (juce::jmin (kBandEdgesHz[std::size (kBandNames)], 0.5 * sr) / binHz));
+        const int k1 = juce::jlimit (k0, kNumBins - 1, (int) std::floor (juce::jmin (kBandEdgesHz[std::size (kBandEdgesHz) - 1], 0.5 * sr) / binHz));
         return { k0, k1 };
     }
 

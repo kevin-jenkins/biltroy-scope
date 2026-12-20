@@ -298,8 +298,7 @@ namespace scope
 
                 // Bulk latency (PHAT, as EqMono), from whichever of the four
                 // paths correlates best: summing the direct paths cancels on a plugin
-                // that flips one channel, encodes M/S or swaps L and R. Every frame
-                // until the first estimate, then every eighth.
+                // that flips one channel, encodes M/S or swaps L and R. When latencyDue().
                 // conj: phatLatency takes conj(Pre)·Post, the mono engine's convention.
                 if (latencyDue (m_frames))
                 {

@@ -791,6 +791,7 @@ private:
 
     //==========================================================================
     scope::ToneSpectrum                    m_tone { ChanLR };   // the Tone tab's spectra (ToneSpectrum.h)
+    static constexpr float kInputPowerFloor = 1.0e-12f;   // 10·log10 of it is kNoDataDb, the level before any input
     std::atomic<float>                   m_postInputDb { scope::kNoDataDb };
     scope::ChannelSilence                  m_channelSilence;   // audio thread only
     std::atomic<int>                     m_silentChannel { kNoSilentChannel };   // the mode found silent, or none

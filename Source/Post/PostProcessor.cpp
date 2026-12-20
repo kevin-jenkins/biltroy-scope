@@ -707,7 +707,7 @@ void PostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer
 {
     const double most = loudestRawMeanSquare (buffer, in.numCh, in.numSmp);
     if (most < 0.0) return;   // held: nothing valid from the plugin
-    m_postInputDb.store (10.0f * std::log10 (juce::jmax ((float) most, 1.0e-12f)));
+    m_postInputDb.store (10.0f * std::log10 (juce::jmax ((float) most, kInputPowerFloor)));
 }
 
 // Whether the analysis channel is silent while Post has audio. Read
