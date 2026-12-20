@@ -2,6 +2,7 @@
 // clipboard holds text only. macOS' pasteboard is in ScopePasteboardMac.mm.
 
 #include "ScopeSnapshot.h"
+#include "Post/HelpText.h"
 
 #include <cstring>
 
@@ -33,7 +34,9 @@ juce::Image capture (juce::Component& view, juce::Colour background, float scale
     juce::Graphics g (img);
     g.addTransform (juce::AffineTransform::scale (scale));
     g.fillAll (background);   // the window behind it: a view that leaves it to the window isn't see-through
+    view.getProperties().set (help::kSnapshotProperty, true);   // no hover cues in a saved image
     view.paintEntireComponent (g, true);
+    view.getProperties().remove (help::kSnapshotProperty);
     return img;
 }
 

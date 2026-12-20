@@ -793,8 +793,10 @@ juce::String PostTabs::alignmentDelayNote (double sr) const
         // locked: measured since the window opened, not kept from before.
         return lag == 0 ? juce::String() : scope::delay_note::linedUp (lag, sr, m_lagTracker.locked());
     }
-    return m_lagTracker.settled() ? juce::String (Names::kDelayNotFound) + ": " + help::next::kMoreMovement
-                                  : "measuring plugin delay...";
+    if (! m_lagTracker.settled()) return "measuring plugin delay...";
+    // Music with more movement is the fix, unless a test signal replaces it.
+    return isStimulusActive() ? juce::String (Names::kDelayNotFound)
+                              : juce::String (Names::kDelayNotFound) + ": " + help::next::kMoreMovement;
 }
 
 //==============================================================================
@@ -819,12 +821,6 @@ ViewTheme::Summary PostTabs::currentSummary() const
         case TabThd:          return m_distMode == scope::DistortionMode::Thd ? m_thdView.summary() : m_kernelView.summary();
         default:              return {};
     }
-}
-
-help::Topic PostTabs::helpTopic() const
-{
-    const auto t = m_summary.topic;
-    return t != help::Topic::none ? t : introTopic();
 }
 
 // What the showing tab measures, by its mode where it has one.

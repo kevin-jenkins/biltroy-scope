@@ -672,3 +672,19 @@ TEST_CASE ("EQ curve: the can't-map and silent headlines, and what to do over th
             CHECK (3.0f * font.getHeight() <= box.getHeight());
         }
 }
+
+TEST_CASE ("EQ curve: beside a curve that can't be measured, a flat one isn't explained as the plugin not EQing")
+{
+    EqRig two (LinearView::CurvesLR);
+    two.v->setFlatForTest (0.0f, 0.0f);
+    two.v->setCoherenceForTest (1, 0, 1u << 20, 0.0f);   // R solved nothing
+    const auto s = two.v->summary();
+    CAPTURE (s.text);
+    REQUIRE (s.text.contains ("can't be measured"));
+    CHECK (s.text.contains ("flat"));
+    CHECK (s.topic != help::Topic::eqFlat);
+
+    EqRig one;
+    one.v->setFlatForTest (0.0f, 0.0f);
+    CHECK (one.v->summary().topic == help::Topic::eqFlat);
+}

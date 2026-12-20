@@ -77,9 +77,8 @@ public:
     // ── What the active tab found, and how Pre and Post are lined up
     const ViewTheme::Summary& summary() const noexcept { return m_summary; }
     ViewTheme::Summary currentSummary() const;
-    // What "What does this mean?" explains now: the verdict's topic, or the
-    // showing tab's (or mode's) intro while there is no verdict yet.
-    help::Topic helpTopic() const;
+    // What the showing tab (or its mode) measures: what "What does this
+    // mean?" explains while the tab has no verdict yet.
     help::Topic introTopic() const;
     const juce::String& delayNote() const noexcept { return m_delayNote; }
 

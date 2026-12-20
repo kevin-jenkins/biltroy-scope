@@ -638,10 +638,11 @@ ViewTheme::Summary TransferView::summary() const
 }
 
 // How hard a ratio is, for a mix: gentle under kFirmRatio, firm under
-// kLimiterRatio, like a limiter from there.
+// kLimiterRatio, like a limiter from there; judged as shown, to a tenth.
 juce::String TransferView::ratioMeaning (double ratio)
 {
-    return ratio < kFirmRatio ? ", gentle" : ratio < kLimiterRatio ? ", firm" : ", like a limiter";
+    const double shown = std::round (ratio * 10.0) / 10.0;
+    return shown < kFirmRatio ? ", gentle" : shown < kLimiterRatio ? ", firm" : ", like a limiter";
 }
 
 //==============================================================================

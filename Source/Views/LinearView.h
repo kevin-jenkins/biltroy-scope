@@ -190,9 +190,10 @@ public:
     scope::plot::Axis freqAxisForTest() const;
     scope::plot::Axis magAxisForTest() const;
 
-private:
     // A curve within this of 0 dB everywhere reads as flat (dB).
     static constexpr float kFlatDb = 0.5f;
+
+private:
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
     HoverCursor m_cursor;

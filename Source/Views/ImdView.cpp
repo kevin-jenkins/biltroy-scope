@@ -330,6 +330,7 @@ ViewTheme::Summary ImdView::summary() const
 void ImdView::paint (juce::Graphics& g)
 {
     m_terms.clear();
+    m_terms.underline = ! help::inSnapshot (*this);
     g.fillAll (m_style.background);
     const auto p = plot();
     if (! p.isValid()) return;

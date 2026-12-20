@@ -531,10 +531,12 @@ ViewTheme::Summary DynamicsView::summary() const
 
 // What a cut means for a mix, as a clause: firm on the peaks, or gentle on
 // average; nothing between, where the numbers speak for themselves.
+// Judged on the cuts as the sentence shows them, to a tenth of a dB.
 juce::String DynamicsView::cutMeaning (float averageDb, float peakDb)
 {
-    if (-peakDb >= kFirmPeakCutDb)      return "  -  firm compression: check the transients still punch";
-    if (-averageDb < kGentleAverageCutDb) return "  -  gentle leveling";
+    const auto shown = [] (float cutDb) { return std::round (-cutDb * 10.0f) / 10.0f; };
+    if (shown (peakDb) >= kFirmPeakCutDb)       return "  -  firm compression: check the transients still punch";
+    if (shown (averageDb) < kGentleAverageCutDb) return "  -  gentle leveling";
     return {};
 }
 

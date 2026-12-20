@@ -245,18 +245,22 @@ void ScopeFrame::addHelp()
 {
     m_headlineHelp.onClick = [this]
     {
-        m_explain.setTopic (m_content.helpTopic());
+        if (m_explain.isVisible()) { m_explain.close(); return; }
+        m_explain.setTopic (shownTopic());
         m_explain.open (m_headlineHelp.hasKeyboardFocus (false));
     };
+    m_explain.setOpener (&m_headlineHelp);
     m_headlineHelp.tipAt = [this] (juce::Point<float> p)
     {
         return headlineTipAt (p + m_headlineHelp.getPosition().toFloat());
     };
     m_explain.onClosed = [this] (bool byKeyboard)
     {
+        // From the keyboard, back to the headline. Otherwise only a focus left
+        // on the hidden card goes; one an outside click just gave stays.
         if (byKeyboard && m_headlineHelp.isShowing())
             m_headlineHelp.grabKeyboardFocus();
-        else if (auto* fc = juce::Component::getCurrentlyFocusedComponent(); fc != nullptr && (fc == this || isParentOf (fc)))
+        else if (auto* fc = juce::Component::getCurrentlyFocusedComponent(); fc != nullptr && m_explain.isParentOf (fc))
             fc->giveAwayKeyboardFocus();
     };
     addAndMakeVisible (m_headlineHelp);
@@ -271,7 +275,7 @@ void ScopeFrame::addHelp()
 juce::String ScopeFrame::headlineTipAt (juce::Point<float> inFrame) const
 {
     const auto term = m_headlineTerms.tipAt (inFrame);
-    return term.isNotEmpty() ? term : juce::String (help::explainer (m_content.helpTopic()).text);
+    return term.isNotEmpty() ? term : juce::String (help::explainer (shownTopic()).text);
 }
 
 // About, hidden until its button opens it: what this build is, the palette
@@ -389,7 +393,7 @@ void ScopeFrame::componentVisibilityChanged (juce::Component& c)
     // of the screen reader's way too.
     const bool shown = c.isVisible();
     for (auto* child : getChildren())
-        if (child != &c)
+        if (child != &c && child != m_tooltips.get())   // a tooltip is never in the reader's way
             child->setAccessible (! shown);
     if (&c == m_about.get() && onAboutShown) onAboutShown (shown);
 }
@@ -538,11 +542,26 @@ void ScopeFrame::timerCallback()
     ++m_tick;
 }
 
+// The showing tab's verdict, as the headline shows it.
+text::Verdict ScopeFrame::shownVerdict() const
+{
+    const auto& s = m_content.summary();
+    return { s.text, s.heroLabel, s.heroValue, s.heroUnit, s.warn, s.next, s.topic };
+}
+
+// What "What does this mean?" explains: the verdict on show, or what the
+// tab measures while it has none.
+help::Topic ScopeFrame::shownTopic() const
+{
+    const auto t = shownVerdict().topic;
+    return t != help::Topic::none ? t : m_content.introTopic();
+}
+
 // An open explanation follows the verdict; the headline says it to a screen reader.
 void ScopeFrame::followVerdict()
 {
-    if (m_explain.isVisible()) m_explain.setTopic (m_content.helpTopic());
-    const juce::String about (help::explainer (m_content.helpTopic()).text);
+    if (m_explain.isVisible()) m_explain.setTopic (shownTopic());
+    const juce::String about (help::explainer (shownTopic()).text);
     if (m_headlineHelp.getDescription() != about) m_headlineHelp.setDescription (about);
 }
 
@@ -730,8 +749,7 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
     f.monitor      = monitor();
     f.isTest       = m_content.activeTab() >= kFirstMeasTab;
     f.tabQuestion  = PostTabs::tabQuestion (m_content.activeTab());
-    const auto& s  = m_content.summary();
-    f.verdict      = { s.text, s.heroLabel, s.heroValue, s.heroUnit, s.warn, s.next };
+    f.verdict      = shownVerdict();
     f.delayNote    = m_content.delayNote();
     return text::headline (f);
 }
@@ -776,8 +794,7 @@ void ScopeFrame::paintHeadline (juce::Graphics& g, const HeadlineText& t)
     g.setFont (sub);
     // Worth acting on: bright, as the plots' warn colour, never amber (amber means the audio is replaced).
     g.setColour (colour (t.sublineWarn ? tk::colour::text::primary : tk::colour::text::secondary));
-    g.drawText (t.subline, L.subline, juce::Justification::centredLeft, true);
-    markTerms (g, sub, t.subline, L.subline, 1.0f);
+    paintSubline (g, sub, t);
 
     if (t.heroValue.isNotEmpty())
     {
@@ -822,6 +839,19 @@ void ScopeFrame::paintFinding (juce::Graphics& g, const juce::String& finding)
     g.drawEllipse (ring.reduced (0.5f), tk::stroke::icon);
     g.setFont (font (tk::font::question));
     g.drawText ("?", ring, juce::Justification::centred, false);
+}
+
+// The supporting line, cut before its next step is: what to do always shows.
+void ScopeFrame::paintSubline (juce::Graphics& g, const juce::Font& f, const HeadlineText& t)
+{
+    auto line = m_layout.subline;
+    const auto parts = text::sublineParts (f, t, line.getWidth());
+    const auto supportBox = line.removeFromLeft (parts.supportW);
+    g.drawText (parts.support, supportBox, juce::Justification::centredLeft, true);
+    markTerms (g, f, parts.support, supportBox, 1.0f);
+    if (parts.tail.isEmpty()) return;
+    g.drawText (parts.tail, line, juce::Justification::centredLeft, false);
+    markTerms (g, f, parts.tail, line, 1.0f);
 }
 
 // Each word of jargon in a line of the headline: a dotted underline, and a

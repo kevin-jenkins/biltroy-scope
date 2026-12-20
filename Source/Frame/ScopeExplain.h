@@ -10,10 +10,11 @@
       opens the explanation.
     - ScopeExplain: the explanation, a card under the headline with the
       paragraph for the verdict on show and a "More in the manual" link to its
-      section. It follows About's pattern: it holds the keyboard while it
-      shows (focus on its close button, Tab only among its own controls),
-      Escape or a click outside the card closes it, closing hands the focus
-      back to the headline if it was opened from the keyboard, and screen
+      section. Only the card takes the mouse: a click anywhere else closes it
+      and still reaches what was clicked. Opened from the keyboard it holds
+      the keyboard as About does (focus on its close button, Tab only among
+      its own controls, Escape closes, the focus goes back to the headline);
+      opened with the mouse it leaves the keyboard to the host. Screen
       readers hear it as a dialog with the paragraph as its description.
 
     The words come from Post/HelpText.h; the frame says which topic is on
@@ -87,19 +88,27 @@ public:
     juce::String text() const { return help::explainer (m_topic).text; }
     juce::URL linkUrl() const { return juce::URL (help::manualLink (m_topic)); }
 
+    ~ScopeExplain() override { juce::Desktop::getInstance().removeGlobalMouseListener (this); }
+
     // Where the card goes: under this area (the headline), from its left edge.
     void setAnchor (juce::Rectangle<int> under) { m_anchor = under; resized(); }
+
+    // What opens it: a click there is the opener's (it toggles), not an
+    // outside click that closes.
+    void setOpener (juce::Component* c) { m_opener = c; }
 
     void open (bool byKeyboard)
     {
         m_byKeyboard = byKeyboard;
         setVisible (true);
         toFront (false);
-        if (isShowing()) m_close.grabKeyboardFocus();
+        juce::Desktop::getInstance().addGlobalMouseListener (this);
+        if (byKeyboard && isShowing()) m_close.grabKeyboardFocus();
     }
     void close()
     {
         if (! isVisible()) return;
+        juce::Desktop::getInstance().removeGlobalMouseListener (this);
         setVisible (false);
         if (onClosed) onClosed (m_byKeyboard);
     }
@@ -154,9 +163,16 @@ public:
         m_link.setBounds (card.getX() + kPad - 4, card.getBottom() - kPad - kLinkH + 6, lw, kLinkH);
     }
 
+    // Outside the card, nothing here takes the mouse.
+    bool hitTest (int x, int y) override { return cardBounds().contains (x, y); }
+
+    // Every click while it shows (a global listener): one outside the card
+    // and its opener closes it.
     void mouseDown (const juce::MouseEvent& e) override
     {
-        if (! cardBounds().contains (e.getPosition())) close();
+        auto* c = e.eventComponent;
+        if (c == this || isParentOf (c) || c == m_opener) return;
+        close();
     }
     bool keyPressed (const juce::KeyPress& k) override
     {
@@ -201,7 +217,7 @@ private:
     class CloseButton : public juce::Button
     {
     public:
-        CloseButton() : juce::Button ("Close") { setTooltip ("Close"); setWantsKeyboardFocus (true); }
+        CloseButton() : juce::Button (help::kClose) { setTooltip (help::kClose); setWantsKeyboardFocus (true); }
         void paintButton (juce::Graphics& g, bool over, bool down) override
         {
             namespace tk = ::biltroy::theme;
@@ -217,6 +233,7 @@ private:
 
     help::Topic m_topic = help::Topic::none;
     juce::Rectangle<int> m_anchor;
+    juce::Component* m_opener = nullptr;
     bool m_byKeyboard = false;
     CloseButton m_close;
     LinkButton  m_link;

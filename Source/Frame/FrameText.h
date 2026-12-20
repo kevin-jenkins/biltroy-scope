@@ -15,6 +15,7 @@
 #include <cmath>
 #include "Theme/ScopeTheme.h"
 #include "Post/Names.h"
+#include "Post/HelpText.h"
 #include "Transport/SharedMemoryBlock.h"
 
 namespace scope::text
@@ -171,6 +172,7 @@ struct Verdict
     juce::String text, heroLabel, heroValue, heroUnit;
     bool warn = false;             // a result worth acting on: its subline says so in the warning colour
     juce::String next;             // what to do about it, after the supporting line
+    help::Topic topic = help::Topic::none;   // what "What does this mean?" explains
 };
 
 struct HeadlineFacts
@@ -189,6 +191,7 @@ struct HeadlineFacts
 struct Headline
 {
     juce::String question, finding, subline, heroLabel, heroValue, heroUnit, status;
+    juce::String next;   // the subline's last part, what to do: kept whole when the line is cut
     bool warn = false, compare = false, setup = false, sublineWarn = false;
 };
 
@@ -279,6 +282,24 @@ inline void putVerdict (Headline& t, const Verdict& s)
     t.heroValue = s.heroValue;
     t.heroUnit  = s.heroUnit;
     t.sublineWarn = s.warn;
+    t.next = s.next;
+}
+
+// The subline in `width` px: whole if it fits; otherwise the supporting part
+// is cut (drawn with an ellipsis in supportW) so that what to do still shows.
+struct SublineParts
+{
+    juce::String support, tail;   // tail: the separator and the next step, or empty
+    int supportW = 0;
+};
+
+inline SublineParts sublineParts (const juce::Font& f, const Headline& t, int width)
+{
+    if (t.next.isEmpty() || theme::textWidth (f, t.subline) <= width)
+        return { t.subline, {}, width };
+    const bool alone = t.subline == t.next;
+    const juce::String tail = alone ? t.next : theme::separatorDot() + t.next;
+    return { t.subline.dropLastCharacters (tail.length()), tail, juce::jmax (0, width - theme::textWidth (f, tail)) };
 }
 
 inline Headline headline (const HeadlineFacts& f)

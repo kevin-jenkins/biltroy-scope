@@ -723,6 +723,7 @@ void HarmonicsView::drawHover (juce::Graphics& g, const scope::plot::Plot& p) co
 void HarmonicsView::paint (juce::Graphics& g)
 {
     m_terms.clear();
+    m_terms.underline = ! help::inSnapshot (*this);
     g.fillAll (m_style.background);
     if (m_scanMode)
     {
@@ -966,9 +967,11 @@ ViewTheme::Summary HarmonicsView::summary() const
     const juce::String which = n == 2 ? juce::String ("2nd") : n == 3 ? juce::String ("3rd")
                                                              : juce::String (n) + "th";
     const bool even = n % 2 == 0;
-    // Under kSubtleThdPct, how much it adds means more to a mix than which.
+    // Under kSubtleThdPct, as the hero shows it, how much it adds means more
+    // to a mix than which.
+    const bool subtle = hero.unit != "%" || hero.value.getFloatValue() < kSubtleThdPct;
     const juce::String flavour = juce::String (even ? "even - smooth, warm" : "odd - edgier, brighter")
-                               + (thdPost() < kSubtleThdPct ? ", usually subtle under 1%" : "");
+                               + (subtle ? ", usually subtle under " + juce::String (juce::roundToInt (kSubtleThdPct)) + "%" : juce::String());
     // A warning says itself alone: beside the flavour it wouldn't fit the line.
     const bool aliasWarns = audibleAlias().warns();
     const juce::String rest = aliasWarns ? aliasNote : flavour + aliasing;

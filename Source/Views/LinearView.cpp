@@ -757,6 +757,7 @@ juce::Rectangle<float> LinearView::phasePlotRectForTest() const
 void LinearView::paint (juce::Graphics& g)
 {
     m_terms.clear();
+    m_terms.underline = ! help::inSnapshot (*this);
     g.fillAll (m_style.background);
     const auto pn = panels();
     drawPanel (g, pn.mag,   m_byLevel ? "Level change at each drive level|magnitude, dB" : "Level change|magnitude, dB",
@@ -943,7 +944,7 @@ ViewTheme::Summary LinearView::summary() const
         juce::StringArray parts;
         if (e.hiV >=  kFlatDb) parts.add ("boosts up to " + juce::String (e.hiV, 1) + " dB near " + ViewTheme::fmtHz (e.hiF));
         if (e.loV <= -kFlatDb) parts.add ("cuts up to "   + juce::String (-e.loV, 1) + " dB near " + ViewTheme::fmtHz (e.loF));
-        return parts.isEmpty() ? juce::String ("flat  -  within 0.5 dB everywhere") : parts.joinIntoString (",  ");
+        return parts.isEmpty() ? "flat  -  within " + juce::String (kFlatDb, 1) + " dB everywhere" : parts.joinIntoString (",  ");
     };
 
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
@@ -962,12 +963,14 @@ ViewTheme::Summary LinearView::summary() const
     if (cantMap()) return unmeasurableSummary (nCurves, outputSilent());
     if (nTrusted == 0 || (nTrusted < nCurves && m_frames < kSettleFrames))
         return { "Measuring... keep playback running." };
+    bool unmeasured = false;   // one curve of two: "flat" would explain only the other
     for (int i = 0; i < nCurves; ++i)
     {
         if (ext[i].hiV < ext[i].loV)
         {
             s << (i > 0 ? "  -  " : "") << curveName (i)
               << " can't be measured: no signal of its own reaches it, or its output is silent";
+            unmeasured = true;
             continue;
         }
         if (nCurves == 2) s << (i > 0 ? "  -  " : "") << curveName (i) << " " << describe (ext[i]);
@@ -980,7 +983,7 @@ ViewTheme::Summary LinearView::summary() const
         s << "  -  delays audio by " << m_latSamples << " samples";
     const bool boost = best >= 0.0f;
     return ViewTheme::Summary { s, false, boost ? "Biggest boost" : "Biggest cut", ViewTheme::fmtSigned (best), "dB" }
-        .about (std::abs (best) < kFlatDb ? help::Topic::eqFlat : help::Topic::eqShape);
+        .about (std::abs (best) >= kFlatDb ? help::Topic::eqShape : unmeasured ? help::Topic::none : help::Topic::eqFlat);
 }
 
 //==============================================================================

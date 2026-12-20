@@ -11,6 +11,7 @@
 #include "Plugin/ScopeEditor.h"
 #include "Frame/ScopeFrame.h"
 #include "Frame/ScopeControls.h"
+#include "Frame/ScopeSnapshot.h"
 #include "Views/ViewTheme.h"
 #include "BiltroyThemeTokens.h"
 #include "view_rig.h"
@@ -998,4 +999,12 @@ TEST_CASE ("Harmonics: the panel's jargon is underlined where it's drawn, and ho
     const auto before = spots.size();
     juce::ignoreUnused (r.snap());
     CHECK (r.v->termsForTest().spots().size() == before);
+    CHECK (r.v->termsForTest().underline);
+
+    // A saved image leaves the hover cue out, and the window gets it back.
+    const auto saved = scope::snapshot::capture (*r.v, juce::Colours::black, 1.0f);
+    CHECK_FALSE (r.v->termsForTest().underline);
+    CHECK_FALSE (r.v->getProperties().contains (help::kSnapshotProperty));
+    juce::ignoreUnused (saved, r.snap());
+    CHECK (r.v->termsForTest().underline);
 }

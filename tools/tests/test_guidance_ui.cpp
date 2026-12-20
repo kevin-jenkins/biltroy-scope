@@ -84,7 +84,7 @@ TEST_CASE ("Guidance UI: every tab's headline explains itself, and links to its 
         auto& ex = openExplain (f);
         if (w.tab != Tabs::TabStereo)   // a mono rig: Stereo has its verdict already
             CHECK (ex.topic() == w.topic);
-        CHECK (ex.topic() == tabs.helpTopic());
+        CHECK (ex.topic() == f.shownTopicForTest());
         CHECK (ex.text() == help::explainer (ex.topic()).text);
         CHECK (ex.text().isNotEmpty());
         CHECK (linkOpened (ex) == manual (w.anchor));
@@ -153,7 +153,7 @@ TEST_CASE ("Guidance UI: the explanation is the verdict's, and follows the headl
     tabs.switchTab (Tabs::TabEnvelope);
     f.tickForTest();
     CHECK (ex.isVisible());
-    CHECK (ex.topic() == tabs.helpTopic());
+    CHECK (ex.topic() == f.shownTopicForTest());
     CHECK (help::manualLink (ex.topic()) == manual ("attack-release"));
 }
 
@@ -179,13 +179,27 @@ TEST_CASE ("Guidance UI: the explanation closes by its button, Escape and a clic
     CHECK (ex.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)));
     CHECK_FALSE (ex.isVisible());
 
+    // Outside the card nothing of it takes the mouse: a click there reaches
+    // what's under it, and (heard as every click is, while it shows) closes it.
     openExplain (f);
-    ex.mouseDown (clickAt (ex, ex.cardBounds().getBottomRight() + juce::Point<int> (10, 10)));
+    const auto outside = ex.cardBounds().getBottomRight() + juce::Point<int> (10, 10);
+    CHECK_FALSE (ex.hitTest (outside.x, outside.y));
+    CHECK (f.getComponentAt (outside) != &ex);
+    auto& tabs = f.contentForTest();
+    ex.mouseDown (clickAt (tabs, tabs.getLocalPoint (&f, outside)));
     CHECK_FALSE (ex.isVisible());
 
     openExplain (f);
+    CHECK (ex.hitTest (ex.cardBounds().getCentreX(), ex.cardBounds().getCentreY()));
     ex.mouseDown (clickAt (ex, ex.cardBounds().getCentre()));
     CHECK (ex.isVisible());   // a click on the card leaves it open
+    // The headline is its opener: a click there toggles it, not an outside click.
+    auto& head = f.headlineHelpForTest();
+    ex.mouseDown (clickAt (head, { 2, 2 }));
+    CHECK (ex.isVisible());
+    head.onClick();
+    CHECK_FALSE (ex.isVisible());
+    openExplain (f);
     ex.closeButtonForTest().onClick();
     CHECK_FALSE (ex.isVisible());
 
@@ -237,6 +251,18 @@ TEST_CASE ("Guidance UI: in a real window the explanation keeps the keyboard, an
     CHECK_FALSE (f.contentForTest().isAccessible());
     ex.close();
     CHECK (f.contentForTest().isAccessible());
+    CHECK_FALSE (f.tooltipWindowForTest().isAccessible());   // a tooltip never joins the reader's tree
+
+    // Opened with the mouse it leaves the keyboard where it was (Space and
+    // Enter stay the host's), and closing doesn't take it.
+    f.aboutButtonForTest().grabKeyboardFocus();
+    auto* before = juce::Component::getCurrentlyFocusedComponent();
+    REQUIRE (before == &f.aboutButtonForTest());
+    head.onClick();
+    REQUIRE (ex.isVisible());
+    CHECK (juce::Component::getCurrentlyFocusedComponent() == before);
+    ex.close();
+    CHECK (juce::Component::getCurrentlyFocusedComponent() == before);
 }
 
 TEST_CASE ("Guidance UI: jargon in the headline is underlined, and hovering it says what it means")
@@ -323,6 +349,22 @@ TEST_CASE ("Guidance UI: a warning's next step fits the headline at the smallest
     for (const auto& line : lines)
         fits (line);
 
+    // Too long for the line: the supporting part is cut, never what to do.
+    scope::text::Headline t;
+    scope::text::Verdict v;
+    v.text = "Adds mostly the 3rd harmonic  -  aliasing likely audible: 14.2 kHz, below the note, 62 dB below the tone";
+    v.warn = true;
+    v.next = help::next::kTryOversampling;
+    scope::text::putVerdict (t, v);
+    REQUIRE (scope::theme::textWidth (font, t.subline) > room);   // the case this is for
+    const auto parts = scope::text::sublineParts (font, t, room);
+    CHECK (parts.tail == dot + help::next::kTryOversampling);
+    CHECK (parts.supportW + scope::theme::textWidth (font, parts.tail) <= room);
+    CHECK (parts.supportW > room / 2);
+    const auto whole = scope::text::sublineParts (font, t, 4000);
+    CHECK (whole.support == t.subline);
+    CHECK (whole.tail.isEmpty());
+
     // The status line's delay note and the setup warning fit their rows.
     const auto legend = scope::theme::font (tk::font::legend);
     CHECK (scope::theme::textWidth (legend, juce::String (Names::kDelayNotFound) + ": " + help::next::kMoreMovement)
@@ -379,4 +421,58 @@ TEST_CASE ("Guidance UI: every warning says what to do next")
 
     // A plugin that puts out invalid samples: the setup line says what to do.
     CHECK (juce::String (Names::kPluginOutputInvalid).endsWith ("reset or reload it"));
+}
+
+TEST_CASE ("Guidance UI: the explanations quote the numbers the verdicts switch at, judged as shown")
+{
+    auto said = [] (Topic t) { return juce::String (help::explainer (t).text); };
+    CHECK (said (Topic::compressionRatio).contains ("Under " + juce::String ((int) TransferView::kFirmRatio) + ":1 is gentle"));
+    CHECK (said (Topic::compressionRatio).contains (juce::String ((int) TransferView::kLimiterRatio) + ":1 or more acts like a limiter"));
+    CHECK (said (Topic::dynamicsCut).contains ("Under " + juce::String ((int) DynamicsView::kGentleAverageCutDb) + " dB on average"));
+    CHECK (said (Topic::dynamicsCut).contains (juce::String ((int) DynamicsView::kFirmPeakCutDb) + " dB or more on peaks"));
+    for (auto t : { Topic::harmonicsEven, Topic::harmonicsOdd })
+        CHECK (said (t).contains ("Under " + juce::String (juce::roundToInt (HarmonicsView::kSubtleThdPct)) + "%"));
+    CHECK (said (Topic::eqFlat).contains ("within " + juce::String (LinearView::kFlatDb, 1) + " dB"));
+
+    // A number shown as 3.0 isn't "under 3".
+    CHECK (TransferView::ratioMeaning (2.96) == ", firm");
+    CHECK (TransferView::ratioMeaning (2.94) == ", gentle");
+    CHECK (TransferView::ratioMeaning (7.96) == ", like a limiter");
+    CHECK (DynamicsView::cutMeaning (-2.96f, -4.0f).isEmpty());
+    CHECK (DynamicsView::cutMeaning (-2.94f, -4.0f) == "  -  gentle leveling");
+    CHECK (DynamicsView::cutMeaning (-4.0f, -5.96f).contains ("firm"));
+
+    scopetest::PostRig r;
+    auto& harm = r.frame().contentForTest().harmonicsView();
+    harm.setToneActive (true);
+    PostProcessor::HarmResult hr {};
+    hr.frames = hr.preFrames = 16;
+    hr.toneHz = 1000.0;
+    for (auto* h : { &hr.pre, &hr.post })
+    {
+        h->amp[0] = 0.5;
+        for (auto& b : h->inBand) b = true;
+        h->floorDb = -150.0;
+    }
+    hr.post.amp[1] = 0.5 * 0.00996;
+    hr.post.thdPct = 0.996;   // the hero shows 1.00 %
+    harm.setResultForTest (hr);
+    CAPTURE (harm.summary().text);
+    CHECK_FALSE (harm.summary().text.contains ("subtle"));
+    hr.post.thdPct = 0.994;   // 0.99 %
+    hr.post.amp[1] = 0.5 * 0.00994;
+    harm.setResultForTest (hr);
+    CHECK (harm.summary().text.contains ("usually subtle under 1%"));
+}
+
+TEST_CASE ("Guidance UI: a term an ellipsis would cut gets no underline or tooltip")
+{
+    const auto font = scope::theme::font (tk::font::subline);
+    const juce::String line ("a long line that ends with aliasing");
+    const int w = scope::theme::textWidth (font, line);
+    const auto fits = help::termBoxes (font, line, { 0.0f, 0.0f, (float) w + 2.0f, 20.0f });
+    REQUIRE (fits.size() == 1);
+    CHECK (fits[0].term == help::Term::aliasing);
+    // One px short: drawText's ellipsis takes the line's end, and the term with it.
+    CHECK (help::termBoxes (font, line, { 0.0f, 0.0f, (float) w - 1.0f, 20.0f }).empty());
 }

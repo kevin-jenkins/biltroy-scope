@@ -28,6 +28,7 @@ namespace help
 inline constexpr const char* kManualUrl = "https://www.biltroyaudio.com/scope/manual";
 inline constexpr const char* kExplainTitle = "What does this mean?";
 inline constexpr const char* kMoreInManual = "More in the manual";
+inline constexpr const char* kClose = "Close";   // the explanation's close button, to a screen reader and as its tooltip
 
 //==============================================================================
 // A verdict's family. `none`: the tab's own intro stands in (PostTabs maps a
@@ -85,8 +86,8 @@ inline constexpr Explainer kExplainers[] = {
       "The output is as loud as the input, so no gain reduction shows. A compressor with make-up gain can still be "
       "working: it turns the peaks down, then the whole sound back up. The Compression tab measures that directly." },
     { Topic::dynamicsCut, "dynamics",
-      "This is how far the plugin turns the level down: on average, and the most on peaks. A few dB is gentle "
-      "leveling; 6 dB or more on peaks is firm compression, so check that the transients still punch." },
+      "This is how far the plugin turns the level down: on average, and the most on peaks. Under 3 dB on "
+      "average is gentle leveling; 6 dB or more on peaks is firm compression, so check that the transients still punch." },
 
     { Topic::waveformIntro, "waveform",
       "Waveform shows the shape of the loudest moment, going in and coming out, lined up for the plugin's delay. "
@@ -201,7 +202,7 @@ inline constexpr Explainer kExplainers[] = {
       "expected it to, lower its threshold or raise LEVEL." },
     { Topic::compressionRatio, "compression",
       "Above the threshold, extra input gives less extra output: at 4:1, 4 dB more in gives 1 dB more out. "
-      "Around 2:1 is gentle, 4:1 firm, and 10:1 or more acts like a limiter." },
+      "Under 3:1 is gentle, 3:1 to 8:1 firm, and 8:1 or more acts like a limiter." },
     { Topic::compressionLimit, "compression",
       "Above the threshold the output stops rising: limiting. It holds peaks under a ceiling; pushed hard, "
       "it flattens transients and can pump." },
@@ -349,25 +350,42 @@ inline bool wordEdge (const juce::String& text, int i)
     return i < 0 || i >= text.length() || ! juce::CharacterFunctions::isLetterOrDigit (text[i]);
 }
 
+// Whether `word` (plain ASCII) is spelled at `text`'s character `i`, case aside.
+inline bool spelledAt (const juce::String& text, int i, const char* word)
+{
+    for (int k = 0; word[k] != 0; ++k)
+        if (i + k >= text.length()
+            || juce::CharacterFunctions::toLowerCase (text[i + k]) != juce::CharacterFunctions::toLowerCase ((juce::juce_wchar) word[k]))
+            return false;
+    return true;
+}
+
+// The term at character i, as a whole word or a plural, the longest that is.
+inline const TermInfo* termAt (const juce::String& text, int i)
+{
+    if (! wordEdge (text, i - 1)) return nullptr;
+    const TermInfo* best = nullptr;
+    for (const auto& t : kTerms)
+    {
+        const int end = i + (int) std::strlen (t.word);
+        const bool plural = end < text.length() && text[end] == 's' && wordEdge (text, end + 1);
+        if ((best == nullptr || std::strlen (t.word) > std::strlen (best->word))
+            && spelledAt (text, i, t.word) && (wordEdge (text, end) || plural))
+            best = &t;
+    }
+    return best;
+}
+
 inline std::vector<TermSpan> termSpans (const juce::String& text)
 {
     std::vector<TermSpan> out;
     for (int i = 0; i < text.length(); ++i)
     {
-        const TermInfo* best = nullptr;
-        for (const auto& t : kTerms)
-        {
-            const juce::String w (t.word);
-            const int end = i + w.length();
-            const bool plural = end < text.length() && text[end] == 's' && wordEdge (text, end + 1);
-            if (text.substring (i, end).equalsIgnoreCase (w) && wordEdge (text, i - 1)
-                && (wordEdge (text, end) || plural) && (best == nullptr || w.length() > (int) std::strlen (best->word)))
-                best = &t;
-        }
-        if (best == nullptr) continue;
-        int len = (int) std::strlen (best->word);
+        const auto* t = termAt (text, i);
+        if (t == nullptr) continue;
+        int len = (int) std::strlen (t->word);
         if (text[i + len] == 's' && wordEdge (text, i + len + 1)) ++len;   // "kernels" as "kernel"
-        out.push_back ({ best->term, i, len });
+        out.push_back ({ t->term, i, len });
         i += len - 1;
     }
     return out;
@@ -392,6 +410,8 @@ inline juce::String withTermTips (const juce::String& tooltip)
 class TermSpots
 {
 public:
+    // Off while a snapshot paints: a hover cue has no place in a saved image.
+    bool underline = true;
     void clear() { m_spots.clear(); }
     void add (Term t, juce::Rectangle<float> r) { m_spots.push_back ({ t, r }); }
     juce::String tipAt (juce::Point<float> p) const
@@ -417,7 +437,8 @@ inline void drawTermUnderline (juce::Graphics& g, juce::Rectangle<float> word, f
 // The boxes of the terms in a line of text set at `font` in `line`, placed
 // as drawText places it (`just`: left, centred or right; vertically centred),
 // squeezed by hScale as drawFittedText squeezes a line too long for it.
-// Terms past the line's end (cut off by an ellipsis) are left out.
+// Terms an ellipsis would cut, ending in the line's last ellipsis width
+// when the text is too long for it, are left out.
 struct TermBox { Term term; juce::Rectangle<float> box; };
 inline std::vector<TermBox> termBoxes (const juce::Font& font, const juce::String& text, juce::Rectangle<float> line,
                                        juce::Justification just = juce::Justification::centredLeft, float hScale = 1.0f)
@@ -428,6 +449,8 @@ inline std::vector<TermBox> termBoxes (const juce::Font& font, const juce::Strin
     juce::GlyphArrangement ga;
     ga.addLineOfText (font, text, 0.0f, 0.0f);
     const float width = ga.getBoundingBox (0, -1, true).getWidth() * hScale;
+    const float lastX = width <= line.getWidth() + 0.5f ? line.getRight() + 0.5f
+                                                       : line.getRight() - juce::GlyphArrangement::getStringWidth (font, juce::String::charToString ((juce::juce_wchar) 0x2026));
     const float left = just.testFlags (juce::Justification::horizontallyCentred) ? line.getX() + (line.getWidth() - width) * 0.5f
                      : just.testFlags (juce::Justification::right)               ? line.getRight() - width
                                                                                  : line.getX();
@@ -437,7 +460,7 @@ inline std::vector<TermBox> termBoxes (const juce::Font& font, const juce::Strin
         const float x0 = ga.getGlyph (s.start).getLeft() * hScale;
         const float x1 = ga.getGlyph (s.start + s.length - 1).getRight() * hScale;
         const juce::Rectangle<float> box (left + x0, line.getCentreY() - font.getHeight() * 0.5f, x1 - x0, font.getHeight());
-        if (box.getRight() <= line.getRight() + 0.5f) out.push_back ({ s.term, box });
+        if (box.getRight() <= lastX) out.push_back ({ s.term, box });
     }
     return out;
 }
@@ -450,8 +473,13 @@ inline void markTerms (juce::Graphics& g, TermSpots& spots, const juce::Font& fo
 {
     for (const auto& b : termBoxes (font, text, line, just, hScale))
     {
-        drawTermUnderline (g, b.box, b.box.getBottom());
+        if (spots.underline) drawTermUnderline (g, b.box, b.box.getBottom());
         spots.add (b.term, b.box);
     }
 }
+
+// The property a snapshot sets on the view it paints, so it leaves the
+// underlines out.
+inline constexpr const char* kSnapshotProperty = "scopeSnapshot";
+inline bool inSnapshot (const juce::Component& c) { return c.getProperties().contains (kSnapshotProperty); }
 } // namespace help

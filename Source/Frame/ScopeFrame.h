@@ -100,6 +100,7 @@ public:
     ScopeAbout&                  aboutForTest()              { return *m_about; }
     void                         tickForTest()               { timerCallback(); }
     void                         followVerdictForTest()      { followVerdict(); }
+    help::Topic                  shownTopicForTest() const   { return shownTopic(); }
     // How often a tick found the frame changed and repainted for it.
     int                          frameChangesForTest() const { return m_frameChanges; }
     void                         showAboutForTest (bool on);
@@ -169,8 +170,11 @@ private:
     void paintTitleBar (juce::Graphics&);
     void paintHeadline (juce::Graphics&, const HeadlineText&);
     void paintFinding (juce::Graphics&, const juce::String& finding);
+    void paintSubline (juce::Graphics&, const juce::Font&, const HeadlineText&);
     void markTerms (juce::Graphics&, const juce::Font&, const juce::String&, juce::Rectangle<int> line, float hScale);
     juce::String headlineTipAt (juce::Point<float> inFrame) const;
+    text::Verdict shownVerdict() const;
+    help::Topic   shownTopic() const;
     void paintToolbar (juce::Graphics&, const HeadlineText&);
     void paintDock (juce::Graphics&);
 
