@@ -8,6 +8,8 @@
 
     The default is the step Pre has always played: 1 kHz, -10 dBFS for 0.5 s
     (the step up: attack), then -40 dBFS for 0.5 s (the step down: release).
+    Before each rise, the tone is inverted for a moment: the timing mark Post
+    reads the plugin's delay from (StepShape::marks, StepMark.h).
 
     Audio thread: no allocation, no locks.
   ==============================================================================
@@ -26,7 +28,7 @@ class LevelStep
 {
 public:
     // Back to the cycle's start, for the next time the step plays.
-    void park() { m_pos = 0.0; }
+    void park() { m_pos = 0.0; m_sign = 1.0; }
 
     // For the block last rendered: where it started in the cycle, and the
     // cycle's length (samples).
@@ -43,8 +45,9 @@ public:
         const double period = end1 + shape.seconds[2] * sampleRate;
         // A new shape, or a cycle shorter than where it was (a lower sample
         // rate), starts the cycle again.
-        if (shape != m_playing || m_pos >= period) { m_playing = shape; m_pos = 0.0; }
+        if (shape != m_playing || m_pos >= period) { m_playing = shape; m_pos = 0.0; m_sign = 1.0; }
         const StepShape& s = m_playing;
+        const StepMarks marks = s.marks();
 
         const double phaseInc = (2.0 * juce::MathConstants<double>::pi * s.toneHz) / sampleRate;
 
@@ -59,7 +62,9 @@ public:
 
             const double levelDb = m_pos < end0 ? s.levelDb[0] : m_pos < end1 ? s.levelDb[1] : s.levelDb[2];
             const double amp     = std::pow (10.0, levelDb / 20.0);
-            out[i] = (float) (amp * std::sin (tonePhase));
+            const double sine    = std::sin (tonePhase);
+            markSign (marks.inside (m_pos / sampleRate), sine);
+            out[i] = (float) (m_sign * amp * sine);
 
             m_pos += 1.0;
             if (m_pos >= period) m_pos = 0.0;
@@ -67,7 +72,18 @@ public:
     }
 
 private:
+    // Into or out of a burst only where the tone crosses zero: the
+    // waveform turns over instead of jumping, and keeps its level.
+    void markSign (bool inBurst, double sine)
+    {
+        const double want = inBurst ? -1.0 : 1.0;
+        if (want != m_sign && (sine < 0.0) != (m_lastSine < 0.0)) m_sign = want;
+        m_lastSine = sine;
+    }
+
     double    m_pos = 0.0;          // cycle position (samples)
+    double    m_sign = 1.0;         // -1 inside a mark's burst
+    double    m_lastSine = 0.0;     // the tone's last sample, for its zero crossings
     uint32_t  m_blockStart = 0, m_cycleLength = 0;
     StepShape m_playing;
 };

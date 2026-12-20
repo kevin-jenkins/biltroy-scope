@@ -11,10 +11,40 @@
 #define SCOPE_STEP_SHAPE_H
 
 #include <JuceHeader.h>
+#include <array>
 #include <cmath>
+#include "StepMark.h"
 
 namespace scope
 {
+
+// Where the step's timing marks are in its cycle (StepMark.h), in seconds:
+// one burst of inverted tone before each rise that is marked.
+struct StepMarks
+{
+    struct Burst { double begin = 0.0, end = 0.0; };
+    std::array<Burst, 3> burst {};
+    int    n = 0;
+    double periodS = 0.0;   // the tone's period
+
+    // Pre inverts the tone from the first zero crossing at or past a
+    // burst's begin to the first at or past its end.
+    bool inside (double t) const
+    {
+        for (int i = 0; i < n; ++i)
+            if (t >= burst[(size_t) i].begin && t < burst[(size_t) i].end) return true;
+        return false;
+    }
+    // Inside a burst, in the period after it, where its last zero crossing
+    // may fall, or in the kRingMs after that, where a filter rings on.
+    bool around (double t) const
+    {
+        const double after = periodS + stepmark::kRingMs * 1.0e-3;
+        for (int i = 0; i < n; ++i)
+            if (t >= burst[(size_t) i].begin && t < burst[(size_t) i].end + after) return true;
+        return false;
+    }
+};
 
 // The Attack/Release step as Pre plays the command's: levels kept to
 // -100..0 dBFS, the first two lengths to 0.05..10 s and the third to 0 (two
@@ -38,6 +68,24 @@ struct StepShape
         return toneHz == o.toneHz;
     }
     bool operator!= (const StepShape& o) const { return ! (*this == o); }
+
+    // The marks: one before each rise of stepmark::kMinRiseDb or more,
+    // in a level long enough to hold it.
+    StepMarks marks() const
+    {
+        StepMarks m;
+        m.periodS = 1.0 / toneHz;
+        double end = 0.0;
+        for (int i = 0; i < segments(); ++i)
+        {
+            end += seconds[i];
+            const int next = (i + 1) % segments();
+            if (levelDb[next] - levelDb[i] < stepmark::kMinRiseDb) continue;
+            if (seconds[i] < stepmark::footprint (m.periodS)) continue;
+            m.burst[(size_t) m.n++] = { end - stepmark::burstStart (m.periodS), end - stepmark::burstEnd (m.periodS) };
+        }
+        return m;
+    }
 
     static StepShape of (const double (&levelDb)[3], const double (&seconds)[3], double toneHz, double sampleRate)
     {

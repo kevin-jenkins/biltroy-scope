@@ -11,11 +11,13 @@
     lag outlives the window; a new window calls reconfirm().
 
     While the Attack/Release step plays (setStepTone), the estimates come
-    from its edges instead (stepLag): a tone, stepped or not, is no
-    music to find a delay from.
+    from its timing marks and edges instead (stepLag): a tone, stepped or
+    not, is no music to find a delay from.
 
     The estimate itself (up to about 250 ms at 192 kHz, when only the
-    waveform can place the delay) runs on the tracker's own
+    waveform can place the delay; about 0.4 s, at worst 0.7 s, for a
+    500 Hz step through a plugin whose gain moves over the step's mark,
+    where each edge is matched twice) runs on the tracker's own
     worker thread: update() hands it a copy of the window and, on a
     later tick, applies its answer, unless the tracking started over
     (reconfirm(), a new sample rate) since it was handed over.

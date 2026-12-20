@@ -6,10 +6,12 @@
 #include "Pre/PreProcessor.h"   // Pre, by path: the Scope tests build Pre and Post together
 #include "Engines/SweepPlan.h"
 #include "Pre/LevelRamp.h"
+#include "Engines/Envelope.h"
 
 #include <cmath>
 #include <functional>
 #include <utility>
+#include <vector>
 
 using Pre = PreProcessor;
 
@@ -682,8 +684,9 @@ TEST_CASE ("Pre: the ramp publishes where it is")
 }
 
 // The step is editable; its default is the step Pre has always played, sample
-// for sample.
-TEST_CASE ("Pre: the default step is today's, sample for sample")
+// for sample, but for the timing mark before its rise: the tone inverted for
+// two periods, from and to zero crossings (StepMark.h).
+TEST_CASE ("Pre: the default step is today's, sample for sample, with its mark before the rise")
 {
     Pre pre;
     preparePre (pre);
@@ -693,10 +696,13 @@ TEST_CASE ("Pre: the default step is today's, sample for sample")
 
     // Today's playLevelStep, as it was.
     const double sr = scopetest::kSR, phaseInc = (2.0 * juce::MathConstants<double>::pi * 1000.0) / sr;
-    const double period = 1.0 * sr, half = period * 0.5;
+    const double period = 1.0 * sr, half = period * 0.5, tone = sr / 1000.0;
+    // Where the mark may be: from its start to half a period past its end.
+    const double markFrom = period - scope::stepmark::burstStart (1.0e-3) * sr;
+    const double markTo   = period - scope::stepmark::burstEnd (1.0e-3) * sr + 0.5 * tone + 1.0;
     double phase = 0.0, pos = 0.0;
     juce::AudioBuffer<float> buf (1, scopetest::kBlk);
-    int wrong = 0;
+    int wrong = 0, inverted = 0, outside = 0;
     for (int b = 0; b < 25; ++b)
     {
         pump (pre, buf);
@@ -706,13 +712,82 @@ TEST_CASE ("Pre: the default step is today's, sample for sample")
             if (phase > juce::MathConstants<double>::twoPi) phase -= juce::MathConstants<double>::twoPi;
             const double levelDb = (pos < half) ? -10.0 : -40.0;
             const float  want = (float) (std::pow (10.0, levelDb / 20.0) * std::sin (phase));
+            const float  got  = buf.getSample (0, i);
+            if (got != want && got == -want)
+            {
+                ++inverted;
+                outside += (pos < markFrom || pos >= markTo) ? 1 : 0;
+            }
+            else wrong += got != want ? 1 : 0;
             pos += 1.0;
             if (pos >= period) pos = 0.0;
-            wrong += buf.getSample (0, i) != want ? 1 : 0;
         }
     }
     CHECK (wrong == 0);
+    CHECK (outside == 0);
+    // Two cycles: two marks of two periods each, to within half a period at either end.
+    CHECK (inverted >= (int) (2 * 1.5 * tone));
+    CHECK (inverted <= (int) (2 * 2.5 * tone) + 2);
     CHECK (pre.publishedStepCycleForTest() == (uint32_t) scopetest::kSR);
+}
+
+// The mark is in the quiet tone before each rise, in each level that holds
+// it, and nowhere else. It keeps the level: the waveform turns over at a
+// zero crossing instead of jumping, and every window of whole periods holds
+// the same energy as the tone's.
+TEST_CASE ("Pre: the step's mark sits before each rise and keeps the tone's level")
+{
+    const double sr = scopetest::kSR;
+    const double lv[3] = { -40.0, -25.0, -10.0 }, secs[3] = { 0.3, 0.2, 0.5 };
+    const auto shape = scope::StepShape::of (lv, secs, 1000.0, sr);
+    const auto marks = shape.marks();
+    REQUIRE (marks.n == 2);                                       // -40 -> -25 and -25 -> -10; -10 -> -40 falls
+    CHECK (marks.burst[0].end == doctest::Approx (0.3 - scope::stepmark::burstEnd (1.0e-3)));
+    CHECK (marks.burst[1].end == doctest::Approx (0.5 - scope::stepmark::burstEnd (1.0e-3)));
+
+    scope::LevelStep step;
+    std::vector<float> x ((size_t) sr);
+    double phase = 0.0;
+    for (int at = 0; at < (int) sr; at += scopetest::kBlk) step.render (x.data() + at, scopetest::kBlk, sr, phase, shape);
+
+    const double tone = sr / 1000.0, inc = 2.0 * juce::MathConstants<double>::pi / tone;
+    float biggestJump = 0.0f;
+    for (size_t i = 1; i < x.size(); ++i)
+    {
+        const double amp = std::pow (10.0, (i < 0.3 * sr ? -40.0 : i < 0.5 * sr ? -25.0 : -10.0) / 20.0);
+        const bool levelChange = std::abs ((double) i - 0.3 * sr) < 2.0 || std::abs ((double) i - 0.5 * sr) < 2.0;
+        if (! levelChange) biggestJump = std::max (biggestJump, (float) (std::abs (x[i] - x[i - 1]) / (amp * inc)));
+    }
+    CHECK (biggestJump <= 1.01f);                                 // no sample steps further than the tone's own slope
+
+    // Each mark's level, over whole periods, against a period clear of it.
+    const int win = scope::EnvelopeEngine::windowFor (1000.0, sr);
+    auto rmsAt = [&] (double from)
+    {
+        double e = 0.0;
+        for (int i = 0; i < win; ++i) e += (double) x[(size_t) from + (size_t) i] * x[(size_t) from + (size_t) i];
+        return 10.0 * std::log10 (e / win);
+    };
+    for (int m = 0; m < marks.n; ++m)
+        for (double off = -tone; off < tone; off += 7.0)
+        {
+            const double begin = marks.burst[(size_t) m].begin * sr;
+            CHECK (rmsAt (begin + off) == doctest::Approx (rmsAt (begin - 4.0 * win)).epsilon (0.002));
+        }
+}
+
+TEST_CASE ("Pre: a level too short for the mark, or a rise too small, has none")
+{
+    const double sr = scopetest::kSR;
+    const double lv[3] = { -10.0, -40.0, -40.0 }, secs[3] = { 0.5, 0.05, 0.0 };
+    CHECK (scope::StepShape::of (lv, secs, 1000.0, sr).marks().n == 1);   // 50 ms holds it at 1 kHz
+    CHECK (scope::StepShape::of (lv, secs, 100.0, sr).marks().n == 0);    // not at 100 Hz
+    const double flat[3] = { -20.0, -20.0, -20.0 }, two[3] = { 0.5, 0.5, 0.0 };
+    CHECK (scope::StepShape::of (flat, two, 1000.0, sr).marks().n == 0);  // no rise
+    const double small[3] = { -50.0, -40.0, -10.0 }, three[3] = { 0.5, 0.5, 0.5 };
+    const auto marks = scope::StepShape::of (small, three, 1000.0, sr).marks();
+    REQUIRE (marks.n == 1);                                               // 10 dB is no edge to Post: unmarked
+    CHECK (marks.burst[0].end == doctest::Approx (1.0 - scope::stepmark::burstEnd (1.0e-3)));
 }
 
 TEST_CASE ("Pre: a three-level step plays its levels, lengths and tone")

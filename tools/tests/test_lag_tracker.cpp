@@ -7,6 +7,7 @@
 #include "helpers.h"
 #include "programme.h"
 #include "distorted_noise.h"
+#include "step_mark.h"
 #include "Engines/LagTracker.h"
 
 #include <atomic>
@@ -200,6 +201,29 @@ TEST_CASE ("LagTracker: while the Attack/Release step plays, the delay is the pl
     blind.setWaitForEstimateForTest (true);
     feedStep (blind, 0, 44100.0, 20.0);
     CHECK (blind.lagSamples() != 0);
+}
+
+// A compressor with a 0.1 ms attack clamps the step's edge within its first
+// period, and the edge alone gives no delay: Pre's mark before the rise does.
+TEST_CASE ("LagTracker: Pre's marked step locks a fast compressor's delay")
+{
+    const double sr = 44100.0;
+    const auto pre  = scopetest::markedStep ((int) (20.0 * sr), sr);
+    const auto comp = scopetest::compressAt (pre, sr, 0.1);
+    for (int lag : { 0, 64 })
+    {
+        CAPTURE (lag);
+        std::vector<float> post (pre.size(), 0.0f);
+        for (size_t i = (size_t) lag; i < pre.size(); ++i) post[i] = comp[i - (size_t) lag];
+        scope::LagTracker t;
+        t.setWaitForEstimateForTest (true);
+        t.setStepTone (1000.0);
+        const int n = (int) (sr / 60.0);
+        for (size_t at = 0; at + (size_t) n <= pre.size(); at += (size_t) n)
+            t.update (pre.data() + at, post.data() + at, n, sr, (uint64_t) (at + (size_t) n));
+        CHECK (t.locked());
+        CHECK (t.lagSamples() == lag);
+    }
 }
 
 TEST_CASE ("LagTracker: the step starting drops what was heard before it")

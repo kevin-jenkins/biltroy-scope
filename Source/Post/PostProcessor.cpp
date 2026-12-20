@@ -278,7 +278,7 @@ void PostProcessor::injectEnvelopeBlock (const float* pre, const float* post,
 {
     const double sr = measSampleRate();
     m_envelope.push (pre, post, n, envPosAtStart, period > 0 ? period : (uint32_t) juce::jmax (1.0, sr), sr, true,
-                     scope::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr));
+                     scope::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr), m_asked.stepMarks());
 }
 
 //==============================================================================
@@ -617,7 +617,8 @@ void PostProcessor::pushDynamicsBlock (const AnaBlock& in, int measN)
         const int64_t cycle = m_preIn.cycleLength;
         const int64_t pos   = (((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle + cycle) % cycle;
         m_envelope.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (uint32_t) pos, (uint32_t) cycle, sr,
-                         asked && real, scope::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr));
+                         asked && real, scope::EnvelopeEngine::windowFor (m_asked.stepToneHz(), sr),
+                         m_asked.stepMarks());
     }
 }
 

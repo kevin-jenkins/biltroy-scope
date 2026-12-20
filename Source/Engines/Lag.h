@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Dsp/Fft.h"
+#include "StepMark.h"
 
 #include <algorithm>
 #include <array>
@@ -435,13 +436,31 @@ namespace scope::analysis
     // under 500 Hz (kMaxPeriodMs) gives no answer either. With no answer,
     // the delay found before the step stands.
     //
+    // A compressor with a fast attack, or a limiter with a short lookahead,
+    // moves its gain within that first period too, though its delay is
+    // there to read. So Pre marks the quiet tone before each rise
+    // (StepMark.h), where a compressor's or a limiter's gain has settled,
+    // and each edge is first timed from its mark: Pre's stretch from the
+    // margin before the burst to the guard before the rise, matched as the
+    // edge's, to kMinMatch. Only where Pre's stretch holds the mark (it
+    // doesn't match itself a half or a whole period on, kMarkMaxSelfMatch:
+    // a plain tone does): a step from elsewhere, or a level too short to
+    // hold the mark, has none, and a mark the plugin's gain moves over
+    // matches nowhere well enough. Either way the edge itself is timed
+    // instead. Pre marks only rises found here as edges (kMinRiseDb), so a
+    // second mark within the search is a second edge, which the spacing
+    // check below refuses.
+    //
     // An edge is the first sample at twice the peak of the kQuietMs before
     // it, with a period after it kMinStepDb over that peak: found locally,
     // so a step of three levels has two, and a middle level doesn't make
     // one. A quiet stretch of exact zeros is a gap in Pre's capture, not
     // the step, and makes none. A step whose cycle is within kMaxLagMs gives
     // no answer: its edges repeat within the search, so a delay a cycle out
-    // matches as well as the true one. The answer is the median over the
+    // matches as well as the true one. Post's window holds audio up to a
+    // search older than Pre's, so an edge is timed only a search and a mark
+    // in from Pre's window's start (and a search from its end), where any
+    // rise within reach of it is in Pre's window to be seen. The answer is the median over the
     // first kMaxEdges edges, or -1 with none. `stop` ends the search early
     // (with -1). What's found is the delay at the step's tone: a plugin that
     // shifts the tone's phase reads its phase delay there too.
@@ -452,6 +471,10 @@ namespace scope::analysis
         static constexpr double kMinMatch  = 0.99;   // normalised match at the delay (1: a gain alone)
         static constexpr int    kMaxEdges  = 3;      // edges a window is searched for
         static constexpr double kMaxPeriodMs = 2.0;  // the longest period read (tones from 500 Hz)
+        static constexpr double kMarkMaxSelfMatch = 0.9;   // Pre's marked stretch against itself, a half to 1.5 periods on
+        // Every rise Pre marks is an edge here, with room for a rise read a
+        // little short: the edges' spacing check then covers the marks.
+        static_assert (stepmark::kMinRiseDb >= kMinStepDb + 3.0, "a marked rise must be an edge");
 
         // Rising edges in x: first samples at twice the peak of the `quiet`
         // samples ending half a period before them (a low tone takes that
@@ -511,6 +534,54 @@ namespace scope::analysis
             }
             return best;
         }
+
+        // Pre's w samples from `a` don't match themselves anywhere from a
+        // quarter period to 1.5 periods on (normalised, over where they
+        // overlap): the mark is in them. A plain tone matches itself near a
+        // whole period on, and inverted near half a period on; the marked
+        // stretch at most about 0.65 (StepMark.h's layout, half a period on).
+        inline bool holdsMark (const float* x, int a, int w, double period)
+        {
+            const int from = std::max (1, (int) std::ceil (period / 4.0));
+            const int to   = std::min (w - 1, (int) std::ceil (1.5 * period));
+            if (from > to) return false;
+            for (int sh = from; sh <= to; ++sh)
+            {
+                double c = 0.0, e0 = 0.0, e1 = 0.0;
+                for (int t = a; t + sh < a + w; ++t)
+                {
+                    c  += (double) x[t] * x[t + sh];
+                    e0 += (double) x[t] * x[t];
+                    e1 += (double) x[t + sh] * x[t + sh];
+                }
+                const double den = std::sqrt (e0 * e1);
+                if (! (den > 0.0) || std::abs (c) / den >= kMarkMaxSelfMatch) return false;
+            }
+            return true;
+        }
+
+        // The delay from the mark before the edge at `e` (StepMark.h), up to
+        // `limit`; -1 if Pre's stretch holds no mark, Post's runs past the
+        // window, or none matches.
+        inline int markLag (const float* pre, const float* post, int n, int e, double period, double sampleRate,
+                            int limit, const std::atomic<bool>* stop)
+        {
+            const int a = e - (int) std::lround (stepmark::footprint (period / sampleRate) * sampleRate);
+            const int b = e - (int) std::lround (stepmark::kGuardMs * 1.0e-3 * sampleRate);
+            if (a < 0 || b <= a || b + limit > n || ! holdsMark (pre, a, b - a, period)) return -1;
+            return bestMatch (pre, post, a, b - a, limit, stop);
+        }
+
+        // The delay from the edge at `e` itself: the quiet tone before it and
+        // its first loud period; -1 if Post's stretch runs past the window,
+        // or none matches.
+        inline int edgeLag (const float* pre, const float* post, int n, int e, int quiet, int period, int limit,
+                            const std::atomic<bool>* stop)
+        {
+            const int a = e - quiet, w = quiet + period;
+            if (a + w + limit > n) return -1;
+            return bestMatch (pre, post, a, w, limit, stop);
+        }
     }
 
     inline int stepLag (const float* pre, const float* post, int n, double sampleRate, double toneHz,
@@ -521,19 +592,25 @@ namespace scope::analysis
         const int period = std::max (1, (int) std::lround (sampleRate / toneHz));
         const int quiet  = std::max (2 * period, (int) std::lround (step::kQuietMs * 1.0e-3 * sampleRate));
         if (period > step::kMaxPeriodMs * 1.0e-3 * sampleRate) return -1;
-        const int w      = quiet + period;
 
+        // Post holds audio up to a search older than Pre's: an edge is timed
+        // only where a rise a search either side of it (and its mark) would
+        // be in Pre's window, to be seen.
+        const int before = maxLag + period + std::max (quiet, (int) std::lround (stepmark::footprint (1.0 / toneHz) * sampleRate));
+        const int after  = maxLag + 2 * period;
         const auto edges = step::risingEdges (pre, n, quiet, period);
         std::vector<int> found;
         for (size_t k = 0; k < edges.size() && (int) found.size() < step::kMaxEdges; ++k)
         {
-            const int e = edges[k], a = e - quiet;
-            if (a < 0) continue;
-            // The step's next edge within reach: the delay is only known to a
-            // whole cycle, and a cycle short would read as right as the truth.
+            const int e = edges[k];
+            if (e < before || e + after > n) continue;
+            // The step's last or next edge within reach: the delay is only
+            // known to a whole cycle, and a cycle short would read as right
+            // as the truth.
+            if (k > 0 && e - edges[k - 1] <= maxLag + period) return -1;
             if (k + 1 < edges.size() && edges[k + 1] - e <= maxLag + period) return -1;
-            if (a + w + maxLag > n) continue;   // Post's stretch at the last delay runs past the window
-            const int d = step::bestMatch (pre, post, a, w, maxLag, stop);
+            int d = step::markLag (pre, post, n, e, sampleRate / toneHz, sampleRate, maxLag, stop);
+            if (d < 0) d = step::edgeLag (pre, post, n, e, quiet, period, maxLag, stop);
             if (d >= 0) found.push_back (d);
         }
         if (stop != nullptr && stop->load (std::memory_order_relaxed)) return -1;

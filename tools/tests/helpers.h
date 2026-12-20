@@ -1,5 +1,6 @@
 // Shared constants + tiny numeric helpers for the Biltroy Scope unit tests.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -133,5 +134,27 @@ inline std::vector<float> dynamicsAt (const std::vector<float>& x, double sr, do
 inline std::vector<float> compressAt (const std::vector<float>& x, double sr, double attackMs = 10.0)
 {
     return dynamicsAt (x, sr, -30.0, 4.0, attackMs, 100.0, false);
+}
+// A peak limiter with `lookahead` samples of lookahead, and as much
+// latency: its gain holds the loudest of the samples it looks ahead to
+// under `ceilingDb`, down at once, back up over `releaseMs`. With no
+// lookahead it clamps each peak as it comes.
+inline std::vector<float> limitAt (const std::vector<float>& x, double sr, int lookahead,
+                                   double ceilingDb = -20.0, double releaseMs = 50.0)
+{
+    const double ceiling = std::pow (10.0, ceilingDb / 20.0);
+    const double r = std::exp (-1.0 / (releaseMs * 1.0e-3 * sr));
+    std::vector<float> y (x.size());
+    double g = 1.0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        double peak = 0.0;
+        for (size_t j = i >= (size_t) lookahead ? i - (size_t) lookahead : 0; j <= i; ++j)
+            peak = std::max (peak, (double) std::abs (x[j]));
+        const double target = peak > ceiling ? ceiling / peak : 1.0;
+        g = target < g ? target : r * g + (1.0 - r) * target;
+        y[i] = i >= (size_t) lookahead ? (float) (g * x[i - (size_t) lookahead]) : 0.0f;
+    }
+    return y;
 }
 } // namespace scopetest

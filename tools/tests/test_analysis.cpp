@@ -6,6 +6,7 @@
 #include "helpers.h"
 #include "Engines/Analysis.h"
 #include "programme.h"
+#include "step_mark.h"
 #include "helpers.h"
 
 #include <algorithm>
@@ -764,4 +765,174 @@ TEST_CASE ("Analysis: a gap in Pre's capture during the step is no edge")
         }
         checkStepRun (gappy, post, sr, latency);
     }
+}
+
+// Pre's timing mark (StepMark.h): the tone inverted for two periods before
+// each rise, where a plugin's gain has settled. A compressor with a fast
+// attack, or a short-lookahead limiter, moves its gain within the edge's
+// first period, and the edge alone gave no delay for it.
+using scopetest::markedStep;
+using scopetest::markedSteps;
+using scopetest::limitAt;
+
+TEST_CASE ("Analysis: the step's mark reads the delay of a fast compressor, which the edge alone can't")
+{
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (int latency : { 0, 64 })
+        {
+            CAPTURE (sr); CAPTURE (latency);
+            const auto marked = markedStep ((int) (12.0 * sr), sr);
+            const auto plain  = levelStep ((int) (12.0 * sr), sr);
+            for (double attackMs : { 0.1, 1.0, 3.0 })
+            {
+                CAPTURE (attackMs);
+                CHECK (stepLagOverTime (plain, delayed (compressAt (plain, sr, attackMs), latency), sr).estimates.empty());
+                checkStepRun (marked, delayed (compressAt (marked, sr, attackMs), latency), sr, latency);
+                checkStepRun (marked, delayed (dynamicsAt (marked, sr, -30.0, 20.0, attackMs, 10.0, false), latency), sr, latency);
+            }
+        }
+}
+
+TEST_CASE ("Analysis: the step's mark reads a short-lookahead limiter's latency, none or 64 samples")
+{
+    // A lookahead shorter than the tone's period clamps the edge's first
+    // period, and the edge alone reads nothing; the plugin's latency is its
+    // lookahead plus any of its own (oversampling, say). A 64-sample
+    // lookahead starts before the edge, and the edge alone read it already.
+    struct Limiter { int lookahead, ownLatency; bool edgeAloneReads; };
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (const Limiter l : { Limiter { 0, 0, false }, Limiter { 0, 64, false }, Limiter { 16, 48, false },
+                                 Limiter { 64, 0, true } })
+        {
+            const int latency = l.lookahead + l.ownLatency;
+            CAPTURE (sr); CAPTURE (l.lookahead); CAPTURE (latency);
+            const auto plain = levelStep ((int) (12.0 * sr), sr);
+            if (! l.edgeAloneReads)
+                CHECK (stepLagOverTime (plain, delayed (limitAt (plain, sr, l.lookahead), l.ownLatency), sr).estimates.empty());
+            const auto pre = markedStep ((int) (12.0 * sr), sr);
+            checkStepRun (pre, delayed (limitAt (pre, sr, l.lookahead), l.ownLatency), sr, latency);
+            checkStepRun (pre, delayed (limitAt (pre, sr, l.lookahead, -30.0, 5.0), l.ownLatency), sr, latency);
+        }
+}
+
+TEST_CASE ("Analysis: through Pre's marked step, a compressor with no latency still reads 0")
+{
+    // The delay first misread here: 22 samples at 44.1 kHz through a
+    // compressor that adds none.
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (int latency : { 0, 1, 64, 1000 })
+        {
+            CAPTURE (sr); CAPTURE (latency);
+            const auto pre = markedStep ((int) (30.0 * sr), sr);
+            const auto run = stepLagOverTime (pre, delayed (compressAt (pre, sr), latency), sr);
+            REQUIRE_FALSE (run.estimates.empty());
+            for (auto [e, count] : run.estimates) { CAPTURE (e); CAPTURE (count); CHECK (e == latency); }
+            CHECK (run.held == latency);
+        }
+}
+
+TEST_CASE ("Analysis: the step's mark at other tones, and never a wrong delay from it")
+{
+    // From 500 Hz (the step's lowest read tone) to 8 kHz, attacks of 0.1
+    // to 30 ms: the delay every time. Under 500 Hz none is read.
+    for (double sr : { 44100.0, 48000.0 })
+        for (double hz : { 200.0, 500.0, 1000.0, 2000.0, 8000.0, 10000.0 })
+            for (double attackMs : { 0.1, 3.0, 30.0 })
+                for (int latency : { 0, 64 })
+                {
+                    CAPTURE (sr); CAPTURE (hz); CAPTURE (attackMs); CAPTURE (latency);
+                    const auto pre = markedSteps ((int) (12.0 * sr), sr, { -10.0, -40.0 }, 0.5, hz);
+                    checkStepRun (pre, delayed (compressAt (pre, sr, attackMs), latency), sr, latency, hz, hz >= 500.0);
+                }
+}
+
+TEST_CASE ("Analysis: no wrong delay from the step's mark through a gate, a short cycle or three levels")
+{
+    const double sr = scopetest::kSR;
+    for (int latency : { 0, 64 })
+    {
+        CAPTURE (latency);
+        const auto pre = markedStep ((int) (12.0 * sr), sr);
+        for (double attackMs : { 1.0, 5.0, 10.0 })
+            checkStepRun (pre, delayed (dynamicsAt (pre, sr, -30.0, 100.0, attackMs, 50.0, true), latency), sr, latency,
+                          1000.0, false);
+        const auto three = markedSteps ((int) (12.0 * sr), sr, { -40.0, -25.0, -10.0 });
+        checkStepRun (three, delayed (compressAt (three, sr, 0.1), latency), sr, latency);
+    }
+    for (double seconds : { 0.05, 0.1, 0.2 })
+        for (int latency : { 0, 30, 4800, 6000, 9000 })
+        {
+            CAPTURE (seconds); CAPTURE (latency);
+            const bool readable = 2.0 * seconds > an::kMaxLagMs * 1.0e-3 + 0.001;
+            const auto pre = markedSteps ((int) (8.0 * sr), sr, { -10.0, -40.0 }, seconds);
+            checkStepRun (pre, delayed (compressAt (pre, sr, 0.1), latency), sr, latency, 1000.0, readable);
+        }
+}
+
+TEST_CASE ("Analysis: only a stretch holding Pre's mark is timed from it")
+{
+    namespace st = an::step;
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (double hz : { 500.0, 1000.0, 3000.0, 8000.0, 10000.0 })
+        {
+            CAPTURE (sr); CAPTURE (hz);
+            const double period = sr / hz;
+            const int    rise   = (int) sr;                    // the second cycle's
+            const int    a      = rise - (int) std::lround (scope::stepmark::footprint (1.0 / hz) * sr);
+            const int    w      = rise - (int) std::lround (scope::stepmark::kGuardMs * 1.0e-3 * sr) - a;
+            const auto marked = markedSteps (2 * (int) sr, sr, { -10.0, -40.0 }, 0.5, hz);
+            const auto plain  = levelSteps  (2 * (int) sr, sr, { -10.0, -40.0 }, 0.5, hz);
+            CHECK (st::holdsMark (marked.data(), a, w, period));
+            CHECK_FALSE (st::holdsMark (plain.data(), a, w, period));
+            const auto post = delayed (marked, 64);
+            const int  limit = (int) std::lround (an::kMaxLagMs * 1.0e-3 * sr);
+            CHECK (st::markLag (marked.data(), post.data(), (int) post.size(), rise, period, sr, limit, nullptr) == 64);
+            CHECK (st::markLag (plain.data(), delayed (plain, 64).data(), (int) plain.size(), rise, period, sr, limit, nullptr) == -1);
+        }
+}
+
+// A rise under kMinRiseDb is no edge to Post and carries no mark: a mark
+// there would be a second copy of the pattern within the search, which the
+// edges' spacing check can't see (once, a latency at least the middle level
+// read that much short, and a limiter whose lookahead blurred the true mark
+// read the other mark's delay).
+TEST_CASE ("Analysis: a rise too small to be an edge carries no mark to match instead")
+{
+    const double sr = scopetest::kSR;
+    for (double middle : { 0.05, 0.06, 0.2 })
+        for (int latency : { 0, 64, (int) (middle * sr) + 1, 4800, 11520 })
+        {
+            CAPTURE (middle); CAPTURE (latency);
+            const auto pre = markedSteps ((int) (12.0 * sr), sr, { -50.0, -40.0, -10.0 }, { 0.5, middle, 0.5 });
+            checkStepRun (pre, delayed (pre, latency), sr, latency, 1000.0, false);
+            checkStepRun (pre, delayed (compressAt (pre, sr, 0.1), latency), sr, latency, 1000.0, false);
+        }
+    const auto pre = markedSteps ((int) (12.0 * sr), sr, { -40.0, -10.0, -50.0 }, { 0.05, 0.05, 0.16 });
+    for (int lookahead : { 240, 720, 960, 1000, 1200 })
+    {
+        CAPTURE (lookahead);
+        checkStepRun (pre, limitAt (pre, sr, lookahead), sr, lookahead, 1000.0, false);
+    }
+}
+
+// Post's window holds audio a search older than Pre's: a rise just before
+// Pre's window is no edge to it, but its mark is in Post's, and once read as
+// the delay less the gap between the rises (480 for 2880). An edge is timed
+// only where any rise within reach is in Pre's window too.
+TEST_CASE ("Analysis: a rise just before Pre's window can't stand in for the edge after it")
+{
+    const double sr = scopetest::kSR;
+    const auto pre = markedSteps ((int) (10.0 * sr), sr, { -60.0, -40.0, -10.0 }, { 3.0, 0.05, 3.0 });
+    const int need = an::requiredLagSamples (sr);
+    const int firstRise = (int) (3.0 * sr), step = (int) (0.005 * sr);
+    for (int latency : { 2401, 2880 })
+        for (const bool linear : { true, false })
+        {
+            CAPTURE (latency); CAPTURE (linear);
+            const auto post = delayed (linear ? pre : compressAt (pre, sr, 0.1), latency);
+            std::map<int, int> seen;
+            for (int start = firstRise - (int) (0.3 * sr); start <= firstRise + (int) (0.1 * sr); start += step)
+                ++seen[an::stepLag (pre.data() + start, post.data() + start, need, sr, 1000.0)];
+            for (auto [e, count] : seen) { CAPTURE (e); CAPTURE (count); CHECK ((e == latency || e == -1)); }
+        }
 }
