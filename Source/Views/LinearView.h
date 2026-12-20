@@ -319,7 +319,7 @@ private:
     uint32_t m_familyGen = 0xffffffffu;
     float  m_progress = 0.0f;                  // the sweep's, while by level
     float  m_stepWant = 0.0f;                  // STEP as last turned (0: none yet); TOP and the count keep it
-    float  m_xtalkDb[2] { -120.0f, -120.0f };  // median crosstalk, input 0→1 and 1→0
+    float  m_xtalkDb[2] { scope::kNoDataDb, scope::kNoDataDb };  // median crosstalk, input 0→1 and 1→0
     int   m_latSamples = 0;                    // measured bulk latency (samples)
     float m_latMs      = 0.0f;                  // …in ms (compensated out of phase)
 

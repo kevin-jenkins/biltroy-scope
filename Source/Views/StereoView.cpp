@@ -114,7 +114,7 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
     drawLaneTags (g, m, spec);
     drawFreqGrid (g, m);
 
-    const double sr  = m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
+    const double sr  = scope::rateOrFallback (m_proc.getSampleRate());
     const double binW = sr / (double) PostProcessor::kFftSize;
     const auto pts = lanePoints (m, binW, pre, post);
     const bool haveBoth = pts.post.size() > 1;
@@ -296,7 +296,7 @@ void StereoView::drawLaneCursor (juce::Graphics& g, const LaneMap& m, const Lane
     rows.add ("Post " + juce::String (post[(size_t) k], 2) + unit);
     rows.add ("Pre  " + juce::String (pre [(size_t) k], 2) + unit);
     m.lane.drawCursorLine (g, cx, { { m.y (post[(size_t) k]), m_style.post } });
-    m.lane.drawCursorBox (g, cx, plot.getY() + 6.0f, 104.0f, rows, m_cursor.locked, plot.getRight());
+    m.lane.drawCursorBox (g, cx, plot.getY() + 6.0f, scope::plot::Plot::kFixedCursorBoxW, rows, m_cursor.locked, plot.getRight());
 }
 
 void StereoView::drawGonio (juce::Graphics& g, juce::Rectangle<float> area) const
@@ -606,7 +606,7 @@ ViewTheme::Summary StereoView::summary() const
 scope::exporting::Table StereoView::exportTable() const
 {
     scope::exporting::Table t;
-    const double sr = m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
+    const double sr = scope::rateOrFallback (m_proc.getSampleRate());
     const double binW = sr / PostProcessor::kFftSize;
     t.settings = { { "Sample rate (Hz)", juce::String (sr, 0) },
                    { "Stereo source", m_st.stereoSource ? "yes" : "no" },

@@ -7,7 +7,7 @@
 
 namespace
 {
-constexpr double kLoHz = 20.0, kHiHz = 20000.0;
+constexpr double kLoHz = scope::plot::kAudioLoHz, kHiHz = scope::plot::kAudioHiHz;
 
 float freqToX (double f, juce::Rectangle<float> r)
 {
@@ -195,7 +195,7 @@ void NullView::drawFixedGrid (juce::Graphics& g, const Mapping& m) const
         g.drawText (juce::String (juce::roundToInt (v)), (int) px - 44, juce::roundToInt (gy) - 6, 40, 12,
                     juce::Justification::centredRight);
     }
-    for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
+    for (double f : scope::plot::kFreqTicksHz)
     {
         const float gx = freqToX (f, m.plot);
         {
@@ -266,7 +266,7 @@ void NullView::drawCursor (juce::Graphics& g, const Mapping& m) const
     juce::StringArray rows;
     rows.add (ViewTheme::fmtHz (f));
     rows.add (juce::String (v[k], 1) + " dB");
-    m.well.drawCursorBox (g, cx, py + 6.0f, 104.0f, rows, m_cursor.locked, px + pw);
+    m.well.drawCursorBox (g, cx, py + 6.0f, scope::plot::Plot::kFixedCursorBoxW, rows, m_cursor.locked, px + pw);
 }
 
 ViewTheme::Summary NullView::summary() const
@@ -292,7 +292,7 @@ scope::exporting::Table NullView::exportTable() const
                    { "Null depth (dB)", juce::String (m_res.nullDepthDb, 1) } };
     t.xName = "Frequency (Hz)";
     if (! showing() || m_res.sampleRate <= 0.0) return t;
-    const double binHz = m_res.sampleRate / scope::NullEngine::kFftSize, top = juce::jmin (20000.0, 0.5 * m_res.sampleRate);
+    const double binHz = m_res.sampleRate / scope::NullEngine::kFftSize, top = juce::jmin (kHiHz, 0.5 * m_res.sampleRate);
     std::vector<double> vs;
     for (size_t k = 1; k < m_res.relativeDb.size(); ++k)
     {

@@ -267,7 +267,7 @@ void SpectrumView::drawGrid (juce::Graphics& g, const scope::plot::Plot& plot) c
     if (plot.yAxis().clamp)
     {
         std::vector<scope::plot::Tick> dbTicks;
-        for (double db : { +12.0, +6.0, 0.0, -6.0, -12.0, -24.0, -36.0, -48.0, -60.0, -72.0, -90.0 })
+        for (double db : { +12.0, +6.0, 0.0, -6.0, -12.0, -24.0, -36.0, -48.0, -60.0, -72.0, (double) kMinDb })
             dbTicks.push_back ({ db, scope::plot::valueLabel (db, 6.0, true) });
         plot.drawYGrid (g, dbTicks);
     }
@@ -782,7 +782,7 @@ scope::exporting::Table SpectrumView::exportTable() const
         bins.push_back (k);
         t.x.push_back (f);
     }
-    auto db = [] (float m) { return (double) juce::jlimit (kMinDb, kMaxDb, 20.0f * std::log10 (juce::jmax (m, 1.0e-6f))); };
+    auto db = [] (float m) { return (double) juce::jlimit (kMinDb, kMaxDb, magToDb (m)); };
     auto column = [&] (const juce::String& name, auto&& value)
     {
         auto& c = t.add (name).values;

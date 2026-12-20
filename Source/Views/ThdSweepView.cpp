@@ -87,7 +87,6 @@ ThdSweepView::ThdSweepView (PostProcessor& p)
     addAndMakeVisible (m_modeSeg);
 
     m_measureBtn.setClickingTogglesState (true);
-    m_measureBtn.getProperties().set ("armed", true);
     m_measureBtn.onClick = [this]
     {
         // The EQ curve's family by level gives the sweep back first: the
@@ -229,7 +228,7 @@ void ThdSweepView::resized()
 double ThdSweepView::rateShown() const
 {
     if (m_dist.valid) return m_dist.sampleRate;
-    return m_proc.getSampleRate() > 0.0 ? m_proc.getSampleRate() : 48000.0;
+    return scope::rateOrFallback (m_proc.getSampleRate());
 }
 
 // The row above the plot: its title at left, the tab's controls at right.
