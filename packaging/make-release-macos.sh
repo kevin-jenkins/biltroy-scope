@@ -271,7 +271,7 @@ ditto -c -k --sequesterRsrc --keepParent "$ZIP_ROOT" "$ZIP"
 # copy with the same bundle ID (a user's ~/Library copy, say) instead of the
 # system folder. Turn that off.
 component_pkg() {
-  local root="$1" id="$2" location="$3" plist="$STAGE/$2.plist" i=0
+  local root="$1" id="$2" location="$3" scripts="${4:-}" plist="$STAGE/$2.plist" i=0
   chmod 755 "$root"
   pkgbuild --analyze --root "$root" "$plist" >/dev/null
   while /usr/libexec/PlistBuddy -c "Print :$i" "$plist" >/dev/null 2>&1; do
@@ -281,11 +281,20 @@ component_pkg() {
     i=$((i + 1))
   done
   [ "$i" -eq "${#PLUGINS[@]}" ] || die "pkgbuild found $i bundles in $root, expected ${#PLUGINS[@]}"
+  local script_args=()
+  [ -n "$scripts" ] && script_args=(--scripts "$scripts")
   pkgbuild --root "$root" --component-plist "$plist" --identifier "$id" --version "$VERSION" \
-           --ownership recommended --install-location "$location" "$STAGE/pkgs/$id.pkg" >/dev/null
+           --ownership recommended --install-location "$location" \
+           ${script_args[@]+"${script_args[@]}"} "$STAGE/pkgs/$id.pkg" >/dev/null
 }
 component_pkg "$STAGE/root/vst3" "$PKG_ID.vst3" /Library/Audio/Plug-Ins/VST3
-component_pkg "$STAGE/root/au"   "$PKG_ID.au"   /Library/Audio/Plug-Ins/Components
+# The AU's postinstall makes macOS read the new Scope instead of its cached
+# registration of an older one (packaging/macos/scripts/postinstall).
+AU_SCRIPTS="$STAGE/au-scripts"
+rm -rf "$AU_SCRIPTS" && mkdir -p "$AU_SCRIPTS"
+cp "$REPO_ROOT/packaging/macos/scripts/postinstall" "$AU_SCRIPTS/postinstall"
+chmod 755 "$AU_SCRIPTS/postinstall"
+component_pkg "$STAGE/root/au"   "$PKG_ID.au"   /Library/Audio/Plug-Ins/Components "$AU_SCRIPTS"
 pkg_args=(--package "$STAGE/pkgs/$PKG_ID.vst3.pkg" --package "$STAGE/pkgs/$PKG_ID.au.pkg")
 if [ -n "$AAX_BUNDLE" ]; then
   component_pkg "$STAGE/root/aax" "$PKG_ID.aax" "$AAX_DIR"
@@ -317,6 +326,14 @@ if [ -n "${SIGN_PKG:-}" ]; then
   case "$sig" in *"Developer ID Installer"*) ;; *) die "$PKG is not signed with a Developer ID Installer certificate";; esac
   echo "$PKG: signed as $SIGN_PKG"
 fi
+
+# The AU's component carries the postinstall that refreshes the AU cache.
+au_check="$STAGE/au-check"
+rm -rf "$au_check"
+pkgutil --expand-full "$PKG" "$au_check"
+[ -x "$au_check/$PKG_ID.au.pkg/Scripts/postinstall" ] || die "the AU's component in $PKG has no postinstall"
+rm -rf "$au_check"
+echo "AU component: postinstall refreshes the AU cache"
 
 # What the package installs is what was signed: the AAX inside still verifies, with the
 # input's CDHash.

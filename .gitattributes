@@ -4,3 +4,6 @@
 
 # Shell scripts run on macOS and in Git Bash: keep them LF.
 *.sh text eol=lf
+
+# The macOS installer's scripts (postinstall) have no extension: keep them LF too.
+packaging/macos/scripts/* text eol=lf

@@ -138,6 +138,9 @@ jobs:
           sudo chmod 775 /Library/Audio/Plug-Ins/VST3 /Library/Audio/Plug-Ins/Components
           before="$(modes)"
           echo "$before"
+          # A stand-in AU cache for this user: the AU's postinstall must clear it.
+          mkdir -p "$HOME/Library/Caches/AudioUnitCache" && touch "$HOME/Library/Caches/AudioUnitCache/stale"
+          log_from=$(sudo wc -l < /var/log/install.log)
           sudo installer -pkg "dist/BiltroyScope-$VERSION-macOS.pkg" -target /
           for p in "Biltroy Scope"; do
             for b in "/Library/Audio/Plug-Ins/VST3/$p.vst3" "/Library/Audio/Plug-Ins/Components/$p.component"; do
@@ -156,6 +159,17 @@ jobs:
             pkgutil --files "$id" | awk -F/ '{print $1}' | sort -u | tee /dev/stderr |
               grep -vxE '\.|.*\.(vst3|component)' && { echo "::error::$id owns more than its bundles"; exit 1; } || true
           done
+          # The AU's postinstall ran, logged what it did, and did it (packaging/macos/scripts/postinstall).
+          said=$(sudo tail -n "+$((log_from + 1))" /var/log/install.log | grep -o 'Biltroy Scope: .*' || true)
+          echo "$said"
+          [ -n "$said" ] || { echo "::error::the AU postinstall wrote nothing to the install log"; exit 1; }
+          if grep -q 'could not clear' <<< "$said"; then echo "::error::the AU postinstall could not clear a cache"; exit 1; fi
+          if grep -qx "Biltroy Scope: AU registration refreshed for $USER" <<< "$said"; then
+            [ ! -e "$HOME/Library/Caches/AudioUnitCache" ] || { echo "::error::the postinstall left $USER's AU cache"; exit 1; }
+          else
+            # Hosted macOS runners log $USER in at the console: anything else means it found nobody.
+            echo "::error::the AU postinstall did not refresh $USER"; exit 1
+          fi
 
       - name: Check the installed plugins' signatures
         if: env.SIGN_PLUGIN != ''
