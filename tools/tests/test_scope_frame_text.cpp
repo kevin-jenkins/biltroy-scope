@@ -217,6 +217,9 @@ TEST_CASE ("Scope frame text: the question line")
         auto unmatched = compare (true, -1.5f, -1.5f);
         unmatched.matchOn = false;
         CHECK (question (unmatched) == hearing + "not matched");
+        auto unmeasured = compare (true, kNone, kNone);   // Match off needs no match: it plays
+        unmeasured.matchOn = false;
+        CHECK (question (unmeasured) == hearing + "not matched");
         const auto t = headline (facts (unmatched));
         CHECK (t.compare);
         CHECK_FALSE (t.warn);

@@ -117,8 +117,7 @@ struct Monitor
 // whatever the latch says, or the line would hide why.
 inline bool turnedDown (const Monitor& m)
 {
-    if (! m.matchOn || ! m.match.inForce) return false;
-    return m.louder == Louder::after || (m.match.drop() && m.match.inForceDb > 0.0f);
+    return m.matchOn && (m.louder == Louder::after || (m.match.drop() && m.match.inForceDb > 0.0f));
 }
 
 // Bypass or Match is changing what you hear, as the engine plays it: Bypass
