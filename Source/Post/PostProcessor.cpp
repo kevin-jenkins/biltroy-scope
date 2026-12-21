@@ -742,6 +742,7 @@ void PostProcessor::playDifference (juce::AudioBuffer<float>& buffer, const AnaB
     const bool   quiet  = ! listen && m_listen.mix() <= 0.0f;
     m_listen.play (quiet ? nullptr : buffer.getArrayOfWritePointers(), buffer.getNumChannels(), in.numSmp, m_anaNull.data(),
                    m_anaReal.data(), m_anaGateOk.data(), listen, m_nullLive, sr);
+    m_nullPlayedDb.store (m_listen.playedDb());
 }
 
 // The loudness of Post's own output (before any listening) and of the

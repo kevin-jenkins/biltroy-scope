@@ -28,6 +28,36 @@
 
 namespace scope
 {
+    // How loud the difference being played is against Post, over the last
+    // moment: a null's depth is an average of seconds, and what is heard can
+    // fall silent well before it (the plugin bypassed, Pre gone).
+    class PlayedLevel
+    {
+    public:
+        static constexpr double kAverageMs = 150.0;
+        static constexpr float  kNoneDb    = -200.0f;   // nothing played, or silence
+
+        void reset() { m_diff = m_post = 0.0; m_db = kNoneDb; }
+
+        // One block's energies, the difference's and Post's. Post silent
+        // (a stop, a gap in the song): the last level holds.
+        void push (double diff, double post, int n, double sr)
+        {
+            const double keep = std::exp (-(double) n / (kAverageMs * 1.0e-3 * sr));
+            m_diff = keep * m_diff + diff;
+            m_post = keep * m_post + post;
+            if (m_post < kSilentEnergy) return;
+            m_db = m_diff > 0.0 ? juce::jmax (kNoneDb, (float) (10.0 * std::log10 (m_diff / m_post))) : kNoneDb;
+        }
+
+        float db() const { return m_db; }
+
+    private:
+        static constexpr double kSilentEnergy = 1.0e-9;
+        double m_diff = 0.0, m_post = 0.0;
+        float  m_db = kNoneDb;
+    };
+
     class ListenDifference
     {
     public:
@@ -40,6 +70,7 @@ namespace scope
             m_mix = m_gate = 0.0f;
             m_cap = 1.0f;
             m_envPost = m_envDiff = 0.0f;
+            m_played.reset();
         }
 
         // A re-prepare: from Post, and no channel or lag in use yet.
@@ -69,6 +100,8 @@ namespace scope
         bool held() const { return m_hold; }
         // 0 Post .. 1 difference.
         float mix() const { return m_mix; }
+        // The difference played against Post, dB (PlayedLevel).
+        float playedDb() const { return m_played.db(); }
 
         // One block: ch[0..numCh) is Post's output, replaced in place. diff is
         // the difference per sample; real and gateOk say, per sample, whether
@@ -85,11 +118,13 @@ namespace scope
                 m_gate = 0.0f;
                 m_cap  = 1.0f;
                 m_envPost = m_envDiff = 0.0f;
+                m_played.reset();
                 return;
             }
             const float step = (float) (1000.0 / (kFadeMs * sr));
             const float rel  = (float) std::exp (-1.0 / (kCapReleaseMs * 1.0e-3 * sr));
             const float rise = (float) (1000.0 / (kCapReleaseMs * sr));
+            double playedSq = 0.0, postSq = 0.0;
             for (int i = 0; i < n; ++i)
             {
                 const float d = sample (ch, numCh, i, diff[i], real[i] != 0, gateOk[i] != 0,
@@ -100,8 +135,11 @@ namespace scope
                     float* x = ch[c];
                     const float post = std::isfinite (x[i]) ? x[i] : 0.0f;
                     x[i] = post + m_mix * (d - post);
+                    playedSq += (double) d * d;   // the same on every channel
+                    postSq   += (double) post * post;
                 }
             }
+            m_played.push (playedSq, postSq, n, sr);
         }
 
     private:
@@ -139,6 +177,7 @@ namespace scope
         float m_envPost = 0.0f, m_envDiff = 0.0f;
         int   m_appliedMode = -1;   // channel mode in use
         int   m_appliedLag  = 0;    // alignment lag in use
+        PlayedLevel m_played;
         bool  m_hold = false;       // a mode/lag change waits for the fade
     };
 }

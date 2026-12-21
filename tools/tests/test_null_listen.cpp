@@ -336,6 +336,104 @@ TEST_CASE ("Null listen edges: the first fit fades the difference in")
     CHECK (rmsOf (out, c.n / 2, c.n - 512) == doctest::Approx (0.15).epsilon (0.05));
 }
 
+// Post through a hard clip far into the signal, as a saturator at high drive:
+// little of it nulls, so the difference is loud and sounds like the song.
+// It must still be Post minus the matched Pre, sample by sample.
+TEST_CASE ("Null listen through the processor: a clipped chain plays the difference, not Post, though the null is shallow")
+{
+    const auto pre = EqCase().pre;
+    std::vector<float> post (pre.size());
+    for (size_t i = 0; i < pre.size(); ++i) post[i] = juce::jlimit (-0.15f, 0.15f, pre[i]);
+
+    auto p = listeningProcessor();
+    const auto out = runListen (*p, pre, post, [] (size_t) { return true; });
+
+    scope::NullEngine::Result r;
+    p->getNull (r);
+    CHECK (r.depth == scope::NullEngine::Depth::Shallow);
+    CHECK (r.nullDepthDb > -12.0);
+
+    // The level match in closed form: the least-squares gain of Post on Pre.
+    double xy = 0.0, xx = 0.0;
+    for (size_t i = 0; i < pre.size(); ++i) { xy += (double) pre[i] * post[i]; xx += (double) pre[i] * pre[i]; }
+    const float g = (float) (xy / xx);
+
+    const size_t from = pre.size() / 2, to = pre.size() - 512;
+    std::vector<float> offDifference (pre.size()), offPost (pre.size());
+    for (size_t i = 0; i < pre.size(); ++i)
+    {
+        offDifference[i] = out[i] - (post[i] - g * pre[i]);
+        offPost[i]       = out[i] - post[i];
+    }
+    const float played = rmsOf (out, from, to);
+    CHECK (played > 0.25f * rmsOf (post, from, to));          // loud, not a residue
+    CHECK (rmsOf (offDifference, from, to) < 0.03f * played);
+    CHECK (rmsOf (offPost, from, to) > played);               // and nowhere near Post
+}
+
+// The same on noise with music's peaks, where the level cap turns the
+// difference down: still the difference's waveform, not Post's.
+TEST_CASE ("Null listen through the processor: clipped noise with high peaks plays the difference's waveform, not Post's")
+{
+    const auto pre = programme (48000 * 3, 31);
+    const float clip = rmsOf (pre, 0, pre.size());
+    std::vector<float> post (pre.size()), difference (pre.size());
+    double xy = 0.0, xx = 0.0;
+    for (size_t i = 0; i < pre.size(); ++i)
+    {
+        post[i] = juce::jlimit (-clip, clip, pre[i]);
+        xy += (double) pre[i] * post[i]; xx += (double) pre[i] * pre[i];
+    }
+    for (size_t i = 0; i < pre.size(); ++i) difference[i] = post[i] - (float) (xy / xx) * pre[i];
+
+    auto p = listeningProcessor();
+    const auto out = runListen (*p, pre, post, [] (size_t) { return true; });
+    const auto likeness = [&] (const std::vector<float>& v)   // correlation with what played
+    {
+        double ab = 0.0, aa = 0.0, bb = 0.0;
+        for (size_t i = pre.size() / 2; i < pre.size() - 512; ++i)
+        { ab += (double) out[i] * v[i]; aa += (double) out[i] * out[i]; bb += (double) v[i] * v[i]; }
+        return std::abs (ab) / std::sqrt (aa * bb);
+    };
+    CHECK (likeness (difference) > 0.95);
+    CHECK (likeness (post) < 0.6);
+}
+
+TEST_CASE ("Null listen: how loud what plays is against Post, now rather than over the null's average")
+{
+    using L = scope::PlayedLevel;
+    const auto pre = EqCase().pre;
+    std::vector<float> post (pre.size());
+    const size_t bypassAt = 48000 * 3 / 2;
+    for (size_t i = 0; i < pre.size(); ++i) post[i] = i < bypassAt ? juce::jlimit (-0.15f, 0.15f, pre[i]) : pre[i];
+    auto p = listeningProcessor();
+    CHECK (p->nullPlayedDb() == L::kNoneDb);
+    float clipped = 0.0f;
+    runListen (*p, pre, post, [] (size_t) { return true; }, 512,
+               [&] (size_t s) { if (s < bypassAt) clipped = p->nullPlayedDb(); });
+    scope::NullEngine::Result r;
+    p->getNull (r);
+    CHECK (clipped > -12.0f);
+    CHECK (r.nullDepthDb > -20.0);              // the average hasn't caught up...
+    CHECK (p->nullPlayedDb() < -30.0f);         // ...with the silence that plays
+
+    // Off: nothing plays.
+    runListen (*p, pre, pre, [] (size_t) { return false; });
+    CHECK (p->nullPlayedDb() == L::kNoneDb);
+}
+
+TEST_CASE ("Null listen: the played level holds while Post is silent, and reads silence as none")
+{
+    scope::PlayedLevel l;
+    l.push (1.0, 4.0, 512, 48000.0);
+    CHECK (l.db() == doctest::Approx (-6.02).epsilon (0.01));
+    for (int i = 0; i < 2000; ++i) l.push (0.0, 0.0, 512, 48000.0);
+    CHECK (l.db() == doctest::Approx (-6.02).epsilon (0.01));
+    l.reset();
+    l.push (0.0, 4.0, 512, 48000.0);
+    CHECK (l.db() == scope::PlayedLevel::kNoneDb);
+}
+
 TEST_CASE ("Null listen edges: leaving the tab (null off) fades back to Post")
 {
     EqCase c;

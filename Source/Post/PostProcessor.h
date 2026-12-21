@@ -311,6 +311,9 @@ public:
     // active; the editor also holds it off until the plugin's delay is known.
     void setNullListen (bool b) { m_nullListen.store (b); }
     bool isNullListening () const { return m_nullListen.load(); }
+    // How loud the difference being played is against Post, dB, over the
+    // last moment (scope::PlayedLevel). Any thread.
+    float nullPlayedDb () const   { return m_nullPlayedDb.load(); }
     static constexpr double kListenFadeMs = scope::ListenDifference::kFadeMs;   // Listen.h
 
     // Before/after: while on, Post's output is the aligned Pre
@@ -783,6 +786,7 @@ private:
     std::atomic<BaReadout>                 m_baReadout { kNoMatch };   // one atomic: the two never tear
     static_assert (std::atomic<BaReadout>::is_always_lock_free);
     scope::ListenDifference                  m_listen;                  // audio thread (Listen.h)
+    std::atomic<float>                     m_nullPlayedDb { scope::PlayedLevel::kNoneDb };   // m_listen's, for the window
     bool                                   m_nullLive = false;        // audio thread: the last push's difference is real
     bool alignedRealFlags (int numSmp, int alignLag, uint8_t* real, uint8_t* gateOk) const noexcept;
     std::array<uint8_t, kAnaBlock>         m_anaReal {};     // per sample: aligned Pre is real

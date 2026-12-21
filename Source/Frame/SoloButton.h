@@ -22,6 +22,7 @@ class SoloButton : public juce::TextButton
 public:
     static constexpr const char* kOffLabel = "Solo difference";
     static constexpr const char* kOnLabel  = "Soloing difference";
+    static constexpr const char* kTooltip  = "Hear only what the plugin changes: Post minus Pre, matched in delay and level.";
     // 24 x 24, stroked like the dock's tab icons: the band and two cups.
     static constexpr const char* kHeadphonesPath = "M4 18v-6a8 8 0 0 1 16 0v6M4 14h3v6H4zM17 14h3v6h-3z";
 
@@ -32,6 +33,8 @@ public:
     Icon icon() const          { return isAmber() ? Icon::Stop : Icon::Headphones; }
     // Amber only while the difference is heard, as the frame.
     void setHeard (bool h) { if (h != m_heard) { m_heard = h; repaint(); } }
+    // What to expect to hear, after the tooltip's own words; empty for nothing to add.
+    void setNote (const juce::String& note) { setTooltip (note.isEmpty() ? juce::String (kTooltip) : kTooltip + (" " + note)); }
     bool isAmber() const   { return getToggleState() && m_heard; }
     void paintButton (juce::Graphics&, bool over, bool down) override;
 

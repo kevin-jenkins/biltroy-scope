@@ -41,16 +41,24 @@ void NullView::update()
 {
     const auto noteWas = listenNote();
     m_proc.getNull (m_res);
+    m_playedDb = m_proc.nullPlayedDb();
     settleDepth();
     if (m_res.frames < m_verdictFrames) m_verdict = {};   // a new session: no verdict carried over
     m_verdictFrames = m_res.frames;
     m_verdict = scope::NullVerdict::next (m_verdict, m_res);
     if (listenNote() != noteWas) repaint (noteArea());
+    m_listenBtn.setNote (listenNote());
 }
 
 juce::String NullView::listenNote() const
 {
     return showing() ? scope::nullListenNote (m_shownDepth) : juce::String();
+}
+
+juce::String NullView::soloCue() const
+{
+    const bool heard = m_listenBtn.isAmber() && m_playedDb > scope::kSoloQuietDb;
+    return showing() && heard ? scope::nullSoloCue (m_shownDepth, m_res.nullDepthDb) : juce::String();
 }
 
 juce::Rectangle<int> NullView::noteArea() const
@@ -165,13 +173,19 @@ void NullView::drawFrame (juce::Graphics& g, const Mapping& m) const
                       "What the plugin changed",
                       "Post minus Pre after matching delay and level (|H - g|), dB relative to Pre");
     m.well.drawWell (g);
-    if (const auto note = listenNote(); note.isNotEmpty())
-    {
-        g.setFont (m_style.messageFont);
-        g.setColour (m_style.legendText);
-        g.drawFittedText (note, noteArea(), juce::Justification::centredLeft, 2);
-    }
+    drawNote (g);
     g.setFont (m_style.tickFont);
+}
+
+// The note on listening, at the left; while soloing, the cue instead, against
+// the buttons and in Solo's amber.
+void NullView::drawNote (juce::Graphics& g) const
+{
+    const bool soloing = m_listenBtn.isAmber();
+    g.setFont (m_style.messageFont);
+    g.setColour (soloing ? scope::theme::colour (biltroy::theme::colour::accent::warning) : m_style.legendText);
+    g.drawFittedText (soloing ? soloCue() : listenNote(), noteArea(),
+                      soloing ? juce::Justification::centredRight : juce::Justification::centredLeft, 2);
 }
 
 // Zoomed: round ticks for the range shown.
