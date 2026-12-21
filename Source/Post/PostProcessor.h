@@ -546,7 +546,7 @@ public:
     }
     // Cubase and Nuendo hand a later insert the timeline position of the
     // audio it receives, behind the earlier insert's by the latency between
-    // them. Only there may one host time pair shifted timelines.
+    // them. Only there may timelines that differ pair two Scopes.
     static bool hostShiftsLaterInserts()
     {
         const juce::PluginHostType host;

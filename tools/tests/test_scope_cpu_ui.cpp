@@ -109,51 +109,61 @@ TEST_CASE ("Scope UI: the toolbar shows the plugin's typical, worst and peak sha
     CHECK (rendersSomething (*c.r.e));
 }
 
-TEST_CASE ("Scope UI: a host that runs the chain in parallel hides the readout and Reset, and it comes back with numbers when it can measure")
+TEST_CASE ("Scope UI: a host that runs the chain in parallel shows why in place of the number, and numbers again when it can measure")
 {
     CpuRig c;
     auto& f = *c.f;
     c.feed (40, 0.10, kOtherThread);
     nextUpdate (f);
-    CHECK_FALSE (c.cpu().text().shown);
-    CHECK_FALSE (c.cpu().isVisible());
+    CHECK (c.cpu().isVisible());
+    CHECK (c.cpu().text().title == scope::cpuText::kTitle);
+    CHECK (c.cpu().text().lead.isEmpty());
+    CHECK (c.cpu().text().value == "can't measure: runs in parallel");
+    CHECK_FALSE (c.cpu().text().bar.has_value());
     CHECK_FALSE (c.cpu().resetButton().isVisible());
-    // Nothing in its place takes a click: the spot is the frame's own.
-    CHECK (f.getComponentAt (c.cpu().getBounds().getCentre()) == &f);
-    CHECK (f.getComponentAt (c.cpu().resetButton().getBounds().getCentre() + c.cpu().getPosition()) == &f);
+    // The tooltip says more, ahead of what the reading is.
+    const auto* why = scope::cpuReasonFor (scope::cpu::Meter::State::Parallel);
+    REQUIRE (why != nullptr);
+    CHECK (c.cpu().getTooltip().startsWith (why->detail));
+    CHECK (c.cpu().getTooltip().endsWith (scope::cpuWords::tooltip()));
 
     // Back to back again: once the recent blocks say so, the numbers show.
     c.feed (scope::cpu::Meter::kHistory, 0.20);
     nextUpdate (f);
-    CHECK (c.cpu().text().shown);
     CHECK (c.cpu().isVisible());
+    CHECK (c.cpu().getTooltip() == scope::cpuWords::tooltip());
     CHECK (c.cpu().text().lead == "20.0%");
     CHECK (c.cpu().resetButton().isVisible());
 }
 
-TEST_CASE ("Scope UI: each state the host can't be measured in shows nothing, and 100 % and over lose the decimal")
+TEST_CASE ("Scope UI: each state the host can't be measured in says why, in its own words, and 100 % and over lose the decimal")
 {
     using State = scope::cpu::Meter::State;
     scope::cpu::Meter::Reading r;
+    juce::StringArray said;
     for (auto state : { State::Parallel, State::Separate, State::OtherTracks, State::Unconfirmed })
     {
         CAPTURE ((int) state);
         r.state = state;
         r.typical = r.worst = r.peak = 0.5f;   // never shown
         const auto t = scope::CpuReadout::textFor (r, true, true);
-        CHECK_FALSE (t.shown);
         CHECK_FALSE (t.resettable);
-        CHECK (t.title.isEmpty());
-        CHECK (t.value.isEmpty());
+        CHECK (t.title == scope::cpuText::kTitle);
+        CHECK (t.lead.isEmpty());
+        CHECK_FALSE (t.bar.has_value());
+        CHECK (t.value.startsWith (scope::cpuText::kCantMeasure));
+        CHECK (t.value.length() > juce::String (scope::cpuText::kCantMeasure).length());
+        said.addIfNotAlreadyThere (t.value);
+        REQUIRE (t.reason != nullptr);
+        CHECK (juce::String (t.reason->detail).isNotEmpty());
     }
+    CHECK (said.size() == 4);
     // Waiting, stopped audio and no Scope before still say so.
     r.state = State::Waiting;
-    CHECK (scope::CpuReadout::textFor (r, true, true).shown);
+    CHECK (scope::cpuReasonFor (r.state) == nullptr);
     CHECK (scope::CpuReadout::textFor (r, true, true).value == scope::cpuText::kWaiting);
     r.state = State::Measuring;
-    CHECK (scope::CpuReadout::textFor (r, true, true).shown);
-    CHECK (scope::CpuReadout::textFor (r, true, false).shown);
-    CHECK (scope::CpuReadout::textFor (r, false, true).shown);
+    CHECK (scope::cpuReasonFor (r.state) == nullptr);
     CHECK (scope::CpuReadout::textFor (r, true, false).value == scope::cpuText::kNoAudio);   // stopped
     CHECK (scope::CpuReadout::textFor (r, false, true).value == scope::cpuText::kNoPre);
     CHECK (scope::CpuReadout::percent (0.999f) == "99.9");
@@ -193,7 +203,8 @@ TEST_CASE ("Scope UI: every readout line fits beside Reset at 960 x 600, and the
     worst.state = scope::cpu::Meter::State::Measuring;
     worst.typical = worst.worst = worst.peak = 0.999f;   // "99.9": the widest numbers
     juce::StringArray lines;
-    for (auto state : { scope::cpu::Meter::State::Waiting, scope::cpu::Meter::State::Measuring })
+    using State = scope::cpu::Meter::State;
+    for (auto state : { State::Waiting, State::Parallel, State::Separate, State::OtherTracks, State::Unconfirmed, State::Measuring })
     {
         auto r = worst;
         r.state = state;

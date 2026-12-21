@@ -78,23 +78,27 @@ enum class CycleMatch { Same, Different, Unknown };
 // Different when every one they share disagrees. Unknown when they share
 // none, or one agrees and the other doesn't (a host time that changes per
 // call, a timeline shifted a block or more): never a guess either way.
-// One exception: the host's time agrees and the later insert's timeline
-// (`b`) is behind the earlier's (`a`) by less than `maxShift` samples. That
-// is a host that hands a later insert the time of the audio it receives,
-// behind by the latency between them (Cubase): Same. Only for a host
-// known to do that (maxShift 0 otherwise), and never a later insert ahead
-// (see ScopeRole.h).
+// One exception, `maxShift` over 0: a host known to hand a later insert the
+// time of the audio it receives, behind the earlier's by the latency between
+// them and never ahead (Cubase). There the later insert (`b`) level with the
+// earlier (`a`), or behind it by less than `maxShift` samples, is Same,
+// whatever the host's time says, since that may be read at each call. The
+// wrong way round, `b` meets the last cycle's `a` and is ahead of it by a
+// block and the latency, as long as its timeline moves forward: the caller
+// passes 0 where it didn't. Further behind isn't told: after a loop's wrap,
+// `a` can still be giving the loop's end. (Limit: roles set the wrong way
+// round, with a latency within a block or two of the loop's own length.)
 inline CycleMatch matchCycles (const Cycle& a, const Cycle& b, uint64_t maxShift = 0) noexcept
 {
     const bool byTime = a.hostTimeNs != 0 && b.hostTimeNs != 0;
     const bool byPos  = a.position   != 0 && b.position   != 0;
+    if (byPos && b.position <= a.position && a.position - b.position < maxShift) return CycleMatch::Same;
     if (! byTime && ! byPos) return CycleMatch::Unknown;
     const bool timeAgrees = ! byTime || a.hostTimeNs == b.hostTimeNs;
     const bool posAgrees  = ! byPos  || a.position   == b.position;
     if (timeAgrees && posAgrees) return CycleMatch::Same;
     if (! timeAgrees && ! posAgrees) return CycleMatch::Different;
-    if (! (byTime && byPos)) return CycleMatch::Different;
-    return (timeAgrees && b.position < a.position && a.position - b.position < maxShift) ? CycleMatch::Same : CycleMatch::Unknown;
+    return byTime && byPos ? CycleMatch::Unknown : CycleMatch::Different;
 }
 
 // Which track an instance is on, as a hash of the name the host gives it
@@ -154,7 +158,8 @@ inline constexpr double kMaxShare = 4.0;
 inline bool usableRate (double rate) noexcept { return std::isfinite (rate) && rate > 0.0; }
 
 // One Post block. `lastCount`: Pre's count at Post's previous block (0: none).
-// `shiftedTimelines`: the host shifts later inserts back (Cubase).
+// `shiftedTimelines`: the host shifts later inserts back (Cubase), and Post's
+// timeline has moved forward since its last block.
 inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& post, bool shiftedTimelines = false)
 {
     if (pre.count == 0 || pre.count == lastCount

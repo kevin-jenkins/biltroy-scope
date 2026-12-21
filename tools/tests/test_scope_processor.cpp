@@ -792,6 +792,10 @@ struct CubaseChain
     int64_t pos = 0, k = 0;
     uint64_t ns = 7'000'000'000ull;
     bool shiftedHost = true;   // the Scopes know the host shifts later inserts back
+    bool playing = true;
+    std::function<int64_t (int64_t, int64_t)> timeline = [] (int64_t p, int64_t s) { return p + s; };   // an insert's timeline at `p`, shifted by `s`
+    std::function<uint64_t (uint64_t, bool)> hostTime = [] (uint64_t t, bool) { return t; };   // the cycle's time, whether the second insert asks
+    std::function<bool (int64_t)> movedThread = [] (int64_t) { return false; };                 // the first runs on another thread in this cycle
 
     void run (int cycles)
     {
@@ -804,9 +808,10 @@ struct CubaseChain
             for (auto* p : { first, second })
             {
                 juce::AudioPlayHead::PositionInfo info;
-                info.setIsPlaying (true);
-                info.setTimeInSamples (pos + (p == second ? shift : 0));
-                info.setHostTimeNs (ns);
+                info.setIsPlaying (playing);
+                info.setTimeInSamples (juce::jmax ((int64_t) 0, timeline (pos, p == second ? shift : 0)));   // held at 0, as JUCE does
+                if (const auto t = hostTime (ns, p == second); t != 0) info.setHostTimeNs (t);
+                clock.thread = { 1, p == first && movedThread (k) ? 11u : 10u };
                 p->setCpuClockForTest (clock);
                 p->setShiftedTimelinesForTest (shiftedHost);
                 p->setBlockPositionForTest (ms, info);
@@ -847,6 +852,139 @@ TEST_CASE ("Scope: in Cubase with a latent plugin between them, Auto roles lock 
     c.run (scope::RoleDetector::kLockBlocks + 10 + 2 * scope::cpu::Meter::kMinBlocks);
     CHECK (a->detectedRole() == Role::Unknown);
     CHECK (b->detectedRole() == Role::Unknown);
+}
+
+namespace
+{
+// The host's time as each insert may be given it: one for the cycle, one read
+// at each call (the plugin's run apart), and that read in whole milliseconds,
+// which agrees in some cycles and not in others; or none at all.
+constexpr uint64_t kPluginNs = 300'000;
+const std::vector<std::pair<std::string, std::function<uint64_t (uint64_t, bool)>>>& hostTimes()
+{
+    static const std::vector<std::pair<std::string, std::function<uint64_t (uint64_t, bool)>>> kinds {
+        { "one per cycle",  [] (uint64_t t, bool)       { return t; } },
+        { "one per call",   [] (uint64_t t, bool later) { return t + (later ? kPluginNs : 0u); } },
+        { "whole ms, per call", [] (uint64_t t, bool later) { return (t + (later ? kPluginNs : 0u)) / 1'000'000u * 1'000'000u; } },
+        { "none", [] (uint64_t, bool) { return (uint64_t) 0; } } };
+    return kinds;
+}
+} // namespace
+
+TEST_CASE ("Scope: in Cubase, Plugin CPU measures whatever the host's time does, with less than a block of latency and nothing in the audio to go by")
+{
+    for (const auto& [name, time] : hostTimes())
+        for (int64_t shift : { 0, -67, -511 })
+        {
+            CAPTURE (name); CAPTURE (shift);
+            Shared sh;
+            auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+            CubaseChain c;
+            c.first = pre.get(); c.second = post.get(); c.shift = shift; c.hostTime = time;
+            c.sizes = { 512 };
+            c.pos = 48000;
+            c.run (300);
+            const auto r = postReading (*post);
+            CHECK (r.state == scope::cpu::Meter::State::Measuring);
+            CHECK (r.blocks > 250);   // it never went and came back
+            CHECK (r.peak == doctest::Approx (2000.0 / (1.0e6 * 512 / scopetest::kSR)));
+        }
+}
+
+TEST_CASE ("Scope: in Cubase, roles set the wrong way round never measure, whatever the host's time does")
+{
+    // The Scope set to Post runs first and reads the last cycle's end of the
+    // one set to Pre: its timeline is ahead by a block and the latency.
+    for (const auto& [name, time] : hostTimes())
+        for (int64_t shift : { 0, -67, -512, -3344 })
+        {
+            CAPTURE (name); CAPTURE (shift);
+            Shared sh;
+            auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+            CubaseChain c;
+            c.first = post.get(); c.second = pre.get(); c.shift = shift; c.hostTime = time;
+            c.pos = 48000;
+            c.run (300);
+            CHECK (postReading (*post).state == scope::cpu::Meter::State::Unconfirmed);
+            CHECK (postReading (*post).blocks == 0);
+        }
+}
+
+TEST_CASE ("Scope: in Cubase, roles set the wrong way round never measure where the timeline stands, wraps or runs back")
+{
+    struct Line { std::string name; int64_t shift; std::function<int64_t (int64_t, int64_t)> at; };
+    const std::vector<Line> lines {
+        { "before the start of the project: every position 0", -67, [] (int64_t, int64_t) { return (int64_t) -48000; } },
+        { "a 4 s loop, the later insert following the audio through its wrap", -72000,
+          [] (int64_t p, int64_t s) { return 48000 + (p + s + 192000) % 192000; } },
+        { "a 4 s loop, the later insert behind by the latency throughout", -67,
+          [] (int64_t p, int64_t s) { return 48000 + p % 192000 + s; } },
+        { "running back", -67, [] (int64_t p, int64_t s) { return 9'000'000 - p + s; } } };
+    for (const auto& line : lines)
+        for (const auto& [name, time] : hostTimes())
+        {
+            CAPTURE (line.name); CAPTURE (name);
+            Shared sh;
+            auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+            CubaseChain c;
+            c.first = post.get(); c.second = pre.get();
+            c.shift = line.shift; c.timeline = line.at; c.hostTime = time;
+            c.sizes = { 512 };
+            for (int k = 0; k < 50; ++k)
+            {
+                c.run (20);
+                CHECK (postReading (*post).state != scope::cpu::Meter::State::Measuring);
+            }
+        }
+}
+
+TEST_CASE ("Scope: in Cubase, a loop's wrap doesn't stop the reading")
+{
+    Shared sh;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    CubaseChain c;
+    c.first = pre.get(); c.second = post.get();
+    c.hostTime = hostTimes()[1].second;
+    c.timeline = [] (int64_t p, int64_t s) { return 48000 + p % 48000 + s; };   // a 1 s loop
+    c.run (100);
+    for (int k = 0; k < 40; ++k)
+    {
+        c.run (10);
+        CHECK (postReading (*post).state == scope::cpu::Meter::State::Measuring);
+    }
+    CHECK (postReading (*post).blocks > 450);   // all but the first and one at each wrap
+}
+
+TEST_CASE ("Scope: in Cubase, one block on another thread doesn't stop a long clean reading, and a chain that keeps moving isn't read")
+{
+    Shared sh;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    CubaseChain c;
+    c.first = pre.get(); c.second = post.get(); c.shift = 0;
+    c.movedThread = [] (int64_t k) { return k == 200 || k >= 400; };
+    c.run (201);   // the last on another thread
+    CHECK (postReading (*post).state == scope::cpu::Meter::State::Measuring);
+    CHECK (postReading (*post).blocks == 199);   // all but the first and the moved one
+    c.run (199);
+    CHECK (postReading (*post).state == scope::cpu::Meter::State::Measuring);
+    CHECK (postReading (*post).blocks == 398);
+    c.run (2);
+    CHECK (postReading (*post).state == scope::cpu::Meter::State::Parallel);
+    CHECK (postReading (*post).blocks == 0);
+}
+
+TEST_CASE ("Scope: in Cubase, stopped with a host time read at each call, nothing can tell the cycles apart")
+{
+    Shared sh;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    CubaseChain c;
+    c.first = pre.get(); c.second = post.get(); c.shift = 0; c.playing = false;
+    c.hostTime = hostTimes()[1].second;
+    c.run (100);
+    CHECK (postReading (*post).state == scope::cpu::Meter::State::Unconfirmed);
+    c.playing = true;   // and playing, it measures
+    c.run (100);
+    CHECK (postReading (*post).state == scope::cpu::Meter::State::Measuring);
 }
 
 //==============================================================================

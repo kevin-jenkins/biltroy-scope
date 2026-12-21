@@ -9,10 +9,13 @@
     worst (99th percentile) and the peak since the last reset, or why there
     is no number.
 
-    Never a guess: one block in the recent history that Pre ended on another
-    thread, in another process or on another named track means the host doesn't run the chain back
+    Never a guess: a block in the recent history that Pre ended in another
+    process or on another named track means the host doesn't run the chain back
     to back, so no number shows, and the blocks measured until then are
-    dropped (the same thread then was chance, not order). Blocks that are
+    dropped (the same thread then was chance, not order). So does Pre ending
+    on another thread, but for one such block in a whole history otherwise
+    in order: a host moving the chain between its threads, where chance
+    would have shown many. That block isn't measured. Blocks that are
     out of order, or that can't be checked, may be the odd one (a skipped
     block); more than one in kMaxMissedShare of the recent ones and no
     number shows either.
@@ -40,6 +43,7 @@ public:
     static constexpr int kWindow      = 1024;   // measured blocks kept: about 11 s at 512 / 48 kHz
     static constexpr int kHistory     = 64;     // judged blocks the state is decided from
     static constexpr int kMinBlocks   = 16;     // judged, and measured, before anything is shown
+    static constexpr int kMaxMoved    = 1;      // blocks on another thread a whole history may hold
     static constexpr int kMaxMissedShare = 8;   // at most 1 in 8 recent blocks out of order or unchecked
     static constexpr double kWorstQuantile = 0.99;
 
@@ -68,15 +72,18 @@ public:
     void onPostBlock (const PreEnd& pre, const PostStart& post) noexcept
     {
         applyReset();
-        const auto j = judge (pre, m_lastCount, withPerCycleTime (post), m_shiftedTimelines.load (std::memory_order_relaxed));
+        // Not where Post's timeline wrapped or runs back: the wrong way round
+        // looks like one cycle there.
+        const bool shifted = m_shiftedTimelines.load (std::memory_order_relaxed)
+                          && m_lastPostPosition != 0 && post.cycle.position > m_lastPostPosition;
+        const auto j = judge (pre, m_lastCount, withMovingWitnesses (post), shifted);
         if (pre.count != 0) m_lastCount = pre.count;
         if (j.verdict == Verdict::Nothing || j.verdict == Verdict::First) return;
-        if (j.verdict == Verdict::OtherThread || j.verdict == Verdict::OtherProcess || j.verdict == Verdict::OtherTrack)
-            dropMeasured();   // the blocks measured until now were chance, not order
         remember (j.verdict);
-        if (stateFromHistory() == State::Unconfirmed)
+        const auto state = stateFromHistory();
+        if (state == State::Unconfirmed || disproves (j.verdict, state))
         {
-            dropMeasured();   // the order can't be confirmed: neither can what was measured around it
+            dropMeasured();   // chance, not order, or no telling which: so was what was measured until now
             return;
         }
         if (j.verdict == Verdict::Measured) record ((float) j.share);
@@ -114,13 +121,20 @@ public:
 private:
     enum Kind { kThread, kProcess, kTrack, kOrder, kKinds };
 
+    // This block shows that the ones before it weren't back to back.
+    static bool disproves (Verdict v, State state) noexcept
+    {
+        return v == Verdict::OtherProcess || v == Verdict::OtherTrack
+            || (v == Verdict::OtherThread && state != State::Measuring);
+    }
+
     State stateFromHistory() const
     {
         const int judged = m_judged.load (std::memory_order_relaxed);
         if (judged < kMinBlocks) return State::Waiting;
         auto count = [this] (Kind k) { return m_missed[(size_t) k].load (std::memory_order_relaxed); };
         if (count (kProcess) > 0) return State::Separate;
-        if (count (kThread)  > 0) return State::Parallel;
+        if (count (kThread)  > (judged < kHistory ? 0 : kMaxMoved)) return State::Parallel;
         if (count (kTrack)   > 0) return State::OtherTracks;
         if (count (kOrder) * kMaxMissedShare > judged) return State::Unconfirmed;
         return State::Measuring;
@@ -146,13 +160,16 @@ private:
         m_resetDone.store (asked, std::memory_order_release);
     }
 
-    // A host time that hasn't changed since Post's last block isn't the
-    // cycle's: a frozen or coarse clock. Post's block goes without it.
-    PostStart withPerCycleTime (PostStart post) noexcept
+    // A witness that hasn't changed since Post's last block isn't the
+    // cycle's: a frozen or coarse clock, or the timeline before the start of
+    // the project, where every position reads 0. Post's block goes without it.
+    PostStart withMovingWitnesses (PostStart post) noexcept
     {
-        const uint64_t t = post.cycle.hostTimeNs;
-        if (t != 0 && t == m_lastPostTime) post.cycle.hostTimeNs = 0;
+        const uint64_t t = post.cycle.hostTimeNs, position = post.cycle.position;
+        if (t == m_lastPostTime) post.cycle.hostTimeNs = 0;
+        if (position == m_lastPostPosition) post.cycle.position = 0;
         m_lastPostTime = t;
+        m_lastPostPosition = position;
         return post;
     }
 
@@ -207,6 +224,7 @@ private:
     // Audio thread only.
     uint32_t m_lastCount = 0;
     uint64_t m_lastPostTime = 0;
+    uint64_t m_lastPostPosition = 0;
     std::array<uint64_t, kKinds> m_bits {};
     int      m_bitCount  = 0;
 

@@ -4,10 +4,11 @@
 
     The plugin's processing cost in the toolbar row, on every tab: the typical
     share of each buffer's time as one number and a small bar (its mark at the
-    worst), then the worst and the peak in words, with Reset. Where the host doesn't run the
-    chain back to back there is nothing to measure, and the readout hides,
-    Reset with it: a reason there would read as a fault. It comes back with
-    numbers once the host does (the meter judges from its recent blocks).
+    worst), then the worst and the peak in words, with Reset. Where the host
+    can't be measured, the reason stands in the number's place, and the
+    tooltip says more: the readout never just disappears. The numbers come
+    back once the host runs the chain back to back (the meter judges from
+    its recent blocks).
 
     It only draws what scope::cpu::Meter reads; the meter decides.
   ==============================================================================
@@ -35,6 +36,41 @@ namespace cpuText
     inline constexpr const char* kNoAudio     = "waiting for audio";
     inline constexpr const char* kNoPre       = "waiting for the first Scope";
     inline constexpr const char* kPercentUnder = "% under ";
+    inline constexpr const char* kCantMeasure = "can't measure: ";
+}
+
+// Why the host can't be measured: in the readout, and more in its tooltip.
+struct CpuReason
+{
+    const char* brief;
+    const char* detail;
+};
+
+// None (nullptr) for a state that isn't the host's doing.
+inline const CpuReason* cpuReasonFor (scope::cpu::Meter::State state) noexcept
+{
+    using State = scope::cpu::Meter::State;
+    static constexpr CpuReason parallel { "runs in parallel",
+        "Your host is running the two Scopes at the same time instead of one after the other, so the time between them isn't your plugin's." };
+    static constexpr CpuReason separate { "runs separately",
+        "Your host runs each plugin in a process of its own, so the time between the two Scopes isn't your plugin's." };
+    static constexpr CpuReason tracks { "different tracks",
+        "The two Scopes are on different tracks. Put both on one track, with your plugin between them." };
+    static constexpr CpuReason timing { "timing unclear",
+        "Your host's timing doesn't show that both Scopes ran in the same buffer. If playback is stopped, press Play. "
+        "If it's playing, check that the Scope before your plugin is set to Pre and the one after it to Post. "
+        "With a plugin that delays the audio by more than a buffer, some hosts need a few seconds of changing audio first. "
+        "A plugin that takes many times longer than the buffer reads this way too." };
+    switch (state)
+    {
+        case State::Parallel:    return &parallel;
+        case State::Separate:    return &separate;
+        case State::OtherTracks: return &tracks;
+        case State::Unconfirmed: return &timing;
+        case State::Waiting:
+        case State::Measuring:   break;
+    }
+    return nullptr;
 }
 
 // The meter's own numbers, in words: the readout says what the meter does.
@@ -56,7 +92,7 @@ namespace cpuWords
                "The big number is the typical share, the median of the recent buffers (the last "
              + juce::String (Meter::kWindow) + " once that many have run since Reset). The bar is full at the whole "
                "buffer, and its mark is where " + worstPercent() + "% of those buffers finished under. Highest is the "
-               "longest since Reset; a buffer that takes over " + juce::String (juce::roundToInt (scope::cpu::kMaxShare))
+               "longest since Reset, or since your host last couldn't be measured; a buffer that takes over " + juce::String (juce::roundToInt (scope::cpu::kMaxShare))
              + " times its time counts as a break in the chain, not a reading.";
     }
 }
@@ -88,18 +124,17 @@ public:
 
     // Two lines. Measuring: the title, the typical share (`lead`) and the
     // bar, then the rest in words (`value`). Otherwise the title, then what
-    // it waits for, with no bar. `shown` false: the host can't be measured,
-    // and nothing shows.
+    // it waits for or why it can't measure (`reason` then), with no bar.
     struct Text
     {
         juce::String title, lead, value;
         std::optional<Bar> bar;
         bool resettable = false;
-        bool shown = true;
+        const CpuReason* reason = nullptr;
         bool operator== (const Text& o) const
         {
             return title == o.title && lead == o.lead && value == o.value && bar == o.bar
-                && resettable == o.resettable && shown == o.shown;
+                && resettable == o.resettable && reason == o.reason;
         }
         bool operator!= (const Text& o) const { return ! (*this == o); }
     };
@@ -111,15 +146,9 @@ public:
         const juce::String title (cpuText::kTitle);
         if (! preActive) return { title, {}, cpuText::kNoPre };
         if (! flowing)   return { title, {}, cpuText::kNoAudio };
-        switch (r.state)
-        {
-            case State::Waiting:     return { title, {}, cpuText::kWaiting };
-            case State::Parallel:
-            case State::Separate:
-            case State::OtherTracks:
-            case State::Unconfirmed: return { {}, {}, {}, std::nullopt, false, false };
-            case State::Measuring:   break;
-        }
+        if (r.state == State::Waiting) return { title, {}, cpuText::kWaiting };
+        if (const auto* why = cpuReasonFor (r.state))
+            return { title, {}, juce::String (cpuText::kCantMeasure) + why->brief, std::nullopt, false, why };
         return { title, percent (r.typical) + cpuText::kPercent, detail (r), barFor (r), true };
     }
 
@@ -283,7 +312,7 @@ private:
     {
         if (t == m_text) return;
         m_text = t;
-        setVisible (t.shown);   // hidden, it takes no clicks and shows no tooltip
+        setTooltip (t.reason != nullptr ? juce::String (t.reason->detail) + "\n\n" + cpuWords::tooltip() : cpuWords::tooltip());
         m_reset.setVisible (t.resettable);
         repaint();
     }
