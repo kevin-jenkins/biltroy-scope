@@ -4,7 +4,7 @@
 
     Where everything in Scope's window goes, from the window size alone. Top to bottom:
 
-      title bar   logo at left; before/after, channel choice, role switch and
+      title bar   logo at left; Bypass and Match, channel choice, role switch and
                   About at right
       headline    the tab's question, its finding, a supporting line, and the
                   one big number at right
@@ -35,11 +35,10 @@ using Rect = juce::Rectangle<int>;
 inline constexpr int kChannelChipW = 168;  // the channel chip: icon, "Both channels", chevron
 inline constexpr int kRoleW       = 200;   // the role switch
 inline constexpr int kAboutW      = 32;
-// Before | After, Match and the match's dB: each label plus 16 px, the
-// readout "measuring..." wide. 264 px in all, so they fit beside the logo at
-// the smallest window.
-inline constexpr int kBeforeW = 58, kAfterW = 50, kMatchW = 58, kMatchDbW = 72;
-inline constexpr int kSideGap = 8, kMatchDbGap = 6;
+// Bypass, Match and the match's dB: each label plus 16 px, the readout
+// "measuring..." wide, so they fit beside the logo at the smallest window.
+inline constexpr int kBypassW = 60, kMatchW = 58, kMatchDbW = 72;
+inline constexpr int kBypassGap = 8, kMatchDbGap = 6;
 inline constexpr int kLogoW       = 160;   // monogram and "Scope"
 inline constexpr int kHeroW       = 280;   // the big number's column
 inline constexpr int kToolbarControlsW = 480;
@@ -56,7 +55,7 @@ inline constexpr int kTightTabPad = 2;
 struct Layout
 {
     Rect titleBar, logo, channels, roleBox, snapshot, about;
-    Rect before, after, match, matchDb;   // before/after, left of the channel chip
+    Rect bypass, match, matchDb;   // left of the channel chip
     Rect headline, question, finding, subline, hero, heroLabel, heroValue;
     Rect toolbar, status, cpu, toolbarControls;
     Rect plot;
@@ -147,10 +146,8 @@ inline void layoutTitleBar (Layout& L, int w)
         L.matchDb  = { x, y, kMatchDbW, sz::controlHeight };
         x -= kMatchDbGap + kMatchW;
         L.match    = { x, y, kMatchW, sz::controlHeight };
-        x -= kSideGap + kAfterW;
-        L.after    = { x, y, kAfterW, sz::controlHeight };
-        x -= kBeforeW;
-        L.before   = { x, y, kBeforeW, sz::controlHeight };
+        x -= kBypassGap + kBypassW;
+        L.bypass   = { x, y, kBypassW, sz::controlHeight };
     }
 }
 

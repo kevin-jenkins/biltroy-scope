@@ -106,62 +106,57 @@ struct Monitor
     bool preActive = false;        // a Pre is there to play it
     bool nullListening = false, nullActive = false;   // Null's difference asked for; the null running
     bool nonRealtime = false;      // an offline render
-    bool bypassed = false;         // the host bypasses Scope
-    bool beforeAfterOn = false, hearingBefore = false, matchOn = false;
+    bool hostBypassed = false;     // the host bypasses Scope
+    bool bypassOn = false, matchOn = false;   // the title bar's Bypass and Match
     Match match;
     Louder louder = Louder::neither;   // nextLouder(), held by the window from tick to tick
 };
 
-// Before/after is changing what you hear, as the engine plays it: never
-// offline, and the difference wins. Before always; After only when it is the
-// louder, by the match in force (a dropped one still turns it down
-// while a new one is measured).
-inline bool beforeAfterHeard (const Monitor& m)
+// Match is turning your plugin down: it is the louder, by the match in force,
+// with a Pre sending to match to.
+// A dropped match still turns it down while a new one is measured: that shows
+// whatever the latch says, or the line would hide why.
+inline bool turnedDown (const Monitor& m)
 {
-    if (! m.beforeAfterOn || m.nonRealtime || (m.nullListening && m.nullActive))
-        return false;
-    if (m.hearingBefore) return true;
-    if (! m.matchOn || ! m.match.inForce) return false;
-    // A dropped match still turns After down while a new one is measured:
-    // say so whatever the latch, or the line hides why.
-    return m.louder == Louder::after || (m.match.drop() && m.match.inForceDb > 0.0f);
+    return m.matchOn && m.preActive && (m.louder == Louder::after || (m.match.drop() && m.match.inForceDb > 0.0f));
+}
+
+// Bypass or Match is changing what you hear, as the engine plays it: Bypass
+// always; Match alone only while it turns your plugin down. Never offline, nor
+// with the host bypassing Scope, and the difference wins.
+inline bool compareHeard (const Monitor& m)
+{
+    if (m.nonRealtime || m.hostBypassed || (m.nullListening && m.nullActive)) return false;
+    return m.bypassOn || turnedDown (m);
 }
 
 // Null's difference is what you hear: asked for, on its tab, in real time,
 // the host not bypassing Scope. Null's Solo button fills amber on it.
 inline bool differenceHeard (const Monitor& m)
 {
-    return m.nullListening && m.nullActive && ! m.nonRealtime && ! m.bypassed;
+    return m.nullListening && m.nullActive && ! m.nonRealtime && ! m.hostBypassed;
 }
 
 // What is heard, not only what was asked for: a test signal plays only while
 // a Pre is there to play it, and the difference only while the null runs, in
 // real time, with the host not bypassing Scope. These replace your audio:
-// amber. Before/after is a choice to listen, not a hazard: it has its
-// own calmer frame (frameFor).
+// amber. Bypass and Match are a choice to listen, not a hazard: they have
+// their own calmer frame (frameFor).
 inline bool replacingAudio (const Monitor& m)
 {
     const bool signal = m.stimulusActive && m.preActive;
     return signal || differenceHeard (m);
 }
 
-// Before/after is on and plays: in real time, the difference not
-// taking over, the host not bypassing Scope. The question line then says
-// which side you hear, whether or not it differs from the plain output.
-inline bool comparing (const Monitor& m)
-{
-    return m.beforeAfterOn && ! m.nonRealtime && ! (m.nullListening && m.nullActive) && ! m.bypassed;
-}
-
 // The window's frame. Amber while a test signal or the difference
-// replaces your audio. The calmer Compare while before/after changes what
-// you hear (Before, or After turned down to match), so it can't be left on
-// by accident. After at its own level is the plain output: no frame.
+// replaces your audio. The calmer Compare while Bypass or Match changes what
+// you hear, so neither can be left on by accident. Match with nothing to turn
+// down is the plain output: no frame.
 enum class Frame { none, compare, warning };
 inline Frame frameFor (const Monitor& m)
 {
     if (replacingAudio (m)) return Frame::warning;
-    if (beforeAfterHeard (m) && ! m.bypassed) return Frame::compare;
+    if (compareHeard (m))   return Frame::compare;
     return Frame::none;
 }
 
@@ -193,7 +188,7 @@ struct HeadlineFacts
 };
 
 // What the headline says. warn: a test signal or the difference replaces
-// what you hear (amber). compare: before/after is on. setup: a setup
+// what you hear (amber). compare: Bypass or Match does. setup: a setup
 // problem to fix. sublineWarn: the verdict is worth acting on.
 struct Headline
 {
@@ -208,40 +203,34 @@ inline const juce::String& bullet()
     return b;
 }
 
-// Before/after's own line: that it compares, which side you hear,
-// what that side is (it spans everything between the two Scopes, one plugin
-// or a whole chain), and at what level.
-inline juce::String beforeAfterLine (const Monitor& h)
+inline const char* const kMeasuringAgain = "the level changed: measuring again";
+
+// Bypass's line: what you hear with it on (the audio before everything between
+// the two Scopes, one plugin or a whole chain), and at what level.
+inline juce::String bypassLine (const Monitor& h)
 {
     const auto& dot = theme::separatorDot();
     const auto& m = h.match;
-    const auto head = bullet() + "Comparing" + dot;
-    const juce::String again ("the level between the Scopes changed: measuring again");
-    const juce::String unmatched ("at its own level, not matched");
-    if (! h.hearingBefore)
-    {
-        const auto after = head + "Hearing after: through everything between the Scopes" + dot;
-        if (! h.matchOn) return after + unmatched;
-        if (beforeAfterHeard (h))
-            return after + "turned down " + juce::String (m.inForceDb, 1) + " dB "
-                 + (m.drop() ? "while " + again : juce::String ("to before's loudness"));
-        if (! m.valid) return after + "at its own level until the loudness is measured";
-        // Matched, not turned down: about as loud as before, or the quieter.
-        return after + (h.louder == Louder::before ? juce::String ("at its own level, the quieter side")
-                                                   : juce::String ("at the same loudness as before"));
-    }
-    const auto before = head + "Hearing before: ";
-    if (! h.preActive)
-        return before + "silent" + dot + "the first Scope isn't sending";
-    const auto bypassed = before + "everything between the Scopes bypassed" + dot;
-    if (! h.matchOn)
-        return bypassed + unmatched;
-    if (! m.valid)
-        return before + "silent" + dot + (m.drop() ? again : juce::String ("until the loudness is measured"));
-    const auto dB = juce::String (std::abs (m.validDb), 1) + " dB";
-    return bypassed + (h.louder == Louder::before ? "turned down " + dB + " to after's loudness"
-                                                  : juce::String ("at the same loudness as after"));
+    const auto head   = bullet() + "Bypass on" + dot;
+    const auto silent = head + "silent" + dot;
+    if (! h.preActive)           return silent + "the first Scope isn't sending";
+    if (h.matchOn && ! m.valid)  return silent + (m.drop() ? kMeasuringAgain : "until the loudness is measured");
+    const auto hearing = head + "hearing the audio before your plugin" + dot;
+    if (! h.matchOn)                return hearing + "not matched";
+    if (h.louder != Louder::before) return hearing + "as loud as with it";
+    return hearing + "turned down " + juce::String (std::abs (m.validDb), 1) + " dB to match it";
 }
+
+// Match's line, with Bypass off: by how much it turns your plugin down.
+inline juce::String matchLine (const Monitor& h)
+{
+    const auto& m = h.match;
+    return bullet() + "Match on: playing " + juce::String (m.inForceDb, 1) + " dB quieter than your plugin"
+         + (m.drop() ? theme::separatorDot() + kMeasuringAgain : juce::String());
+}
+
+// The line while Bypass or Match changes what you hear (compareHeard).
+inline juce::String compareLine (const Monitor& h) { return h.bypassOn ? bypassLine (h) : matchLine (h); }
 
 // The line while a test signal or the difference replaces what you hear.
 inline juce::String replacingLine (const Monitor& h)
@@ -267,9 +256,9 @@ inline void putQuestion (Headline& t, const HeadlineFacts& f)
         t.question = replacingLine (f.monitor);
         t.warn = true;
     }
-    else if (comparing (f.monitor))
+    else if (compareHeard (f.monitor))
     {
-        t.question = beforeAfterLine (f.monitor);
+        t.question = compareLine (f.monitor);
         t.compare = true;
     }
     else

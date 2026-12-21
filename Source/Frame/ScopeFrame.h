@@ -64,18 +64,18 @@ public:
 
     // What the headline says, for the tab on show (tests read it).
     // warn: a test signal or the difference replaces what you hear (amber).
-    // compare: before/after is on. setup: a setup problem to fix.
+    // compare: Bypass or Match does. setup: a setup problem to fix.
     using HeadlineText = text::Headline;
     HeadlineText headlineText() const;
     // A test signal or Null's difference replaces what you hear: the amber
     // frame, the amber question line.
     bool replacingAudio() const;
-    // The window's frame: amber, the calmer Compare while before/after
+    // The window's frame: amber, the calmer Compare while Bypass or Match
     // changes what you hear, or none.
     text::Frame frameKind() const;
-    // Before/after is changing what you hear: Before plays (the plugin
-    // bypassed, or silence until matched), or After is turned down to match.
-    bool beforeAfterHeard() const;
+    // Bypass or Match is changing what you hear: Bypass is on, or Match turns
+    // your plugin down.
+    bool compareHeard() const;
     // Whether the host is bypassing Scope now (the editor reads it from the
     // Scope processor). Bypassed, the difference isn't heard.
     std::function<bool()> hostBypassed;
@@ -91,8 +91,7 @@ public:
     juce::Slider&                knobForTest (int slot)      { return m_knobs[(size_t) juce::jlimit (0, kKnobSlots - 1, slot)]; }
     MeasureButton&               measureButtonForTest()      { return m_measureBtn; }
     ChannelChip&                 channelChipForTest()        { return m_channel; }
-    juce::TextButton&            beforeButtonForTest()       { return m_beforeBtn; }
-    juce::TextButton&            afterButtonForTest()        { return m_afterBtn; }
+    juce::TextButton&            bypassButtonForTest()       { return m_bypassBtn; }
     juce::TextButton&            matchButtonForTest()        { return m_matchBtn; }
     const juce::String&          matchTextForTest() const    { return m_matchText; }
     const juce::String&          shownQuestionForTest() const { return m_shownQuestion; }
@@ -138,7 +137,7 @@ private:
     void addKnobs();
     void addMeasure();
     void addChannelChoice();
-    void addBeforeAfter();
+    void addBypassAndMatch();
     void wireEdits();
     void addAboutButton();
     void addHelp();   // "What does this mean?" and the tooltips
@@ -163,8 +162,9 @@ private:
     void rebuildTestPanel();   // the dock's knobs and signal, from the active tab's testPanel()
     void refreshTestPanel();   // the same tab's panel changed: rebuilt if its knobs did, else their values
     void syncChannelButtons();
-    void chooseSide (bool before);   // Before or After clicked: on to that side, or off if it was on
-    void syncBeforeAfter();          // the buttons, the readout and the question line, from the engine
+    void toggleBypass();
+    void toggleMatch();
+    void syncBypassAndMatch();       // the buttons, the readout and the question line, from the engine
     // As the last tick read it: the frame, the line and the readout
     // all describe the match the louder side was decided from.
     text::Match match() const { return m_match; }
@@ -203,7 +203,7 @@ private:
     PostTabs::TestPanel       m_panel;              // what the active tab put in the dock
     MeasureButton             m_measureBtn;
     ChannelChip               m_channel;
-    juce::TextButton          m_beforeBtn { "Before" }, m_afterBtn { "After" }, m_matchBtn { "Match" };
+    juce::TextButton          m_bypassBtn { "Bypass" }, m_matchBtn { "Match" };
     juce::String              m_matchText;      // the readout beside Match
     juce::String              m_shownQuestion;  // the question line as last painted
     SnapshotButton            m_snapBtn;

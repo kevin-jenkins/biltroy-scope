@@ -31,7 +31,7 @@ The window opens at **1280 × 800** and resizes freely (down to 960 × 600). It 
 
   On a TEST tab the test signal's controls sit at the dock's right end ([Test Signal Controls](#test-signal-controls)). Hover a tab for its question as a tooltip.
 
-**Colors.** *Into your plugin* (Pre) is always **gray** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one color that stands out. **Amber** means Scope is replacing your audio: a test signal or the Null tab's difference. A calmer light frame means you're comparing [Before / After](#before--after).
+**Colors.** *Into your plugin* (Pre) is always **gray** — it's the reference. *Out of your plugin* (Post) is always **cyan** — it's what you're judging, so it's the one color that stands out. **Amber** means Scope is replacing your audio: a test signal or the Null tab's difference. A calmer light frame means [Bypass or Match](#bypass-and-match) is changing what you hear.
 
 **Settings pill.** Tone, Dynamics and Stereo keep their settings behind one pill at the graph's top right, which shows the current settings at a glance (*History: 12 s*, *Smoothing: Medium · Long-term average: On*). Click it for the choices, each with a one-line explanation, and **Start over** to clear the readings. The other tabs put their few controls in a row above the graph.
 
@@ -52,15 +52,17 @@ The top-right **`L+R · L · R · Side`** selector that picks which signal *all*
 
 Your audio always passes through untouched in full stereo. The test signals follow the selector, so every test tab measures what you are looking at: switch to **Side** to measure what a plugin does to the sides (an M/S EQ's side band, a widener's added top-end) on *any* tab — spectrum, compression curve, distortion, and so on. On a mono track every test signal plays on the one channel. The selector is grayed out on **Stereo** (which uses both channels) and on a two-curve **EQ Curve**.
 
-### Before / After
+### Bypass and Match
 
-**Before | After** in the title bar, beside the analysis channel, compares everything between the two Scopes, from any tab: one plugin, or a whole chain if there's more than one plugin between them. **Before** plays the audio as it enters the first Scope, lined up for the delay of everything after it: everything between the Scopes bypassed. **After** plays what reaches the second Scope. The lit side is what you hear. With neither lit the comparison is off, and clicking the lit side turns it off.
+**Bypass** in the title bar, beside the analysis channel, plays the audio as it enters the first Scope, lined up for the delay of everything after it, as if everything between the two Scopes were bypassed: one plugin, or a whole chain. It works from any tab. Click it again for your normal output.
 
-While you compare, the line above the headline says so and what you hear, for example *Comparing · Hearing before: everything between the Scopes bypassed · at the same loudness as after*. A light frame around the window shows whenever the comparison changes what you hear: Before, or After turned down to match. After at its own level is your plain output, so it has no frame.
+Louder usually sounds better, so **Match** (off until you turn it on, saved with the project) evens out the loudness, and you judge the sound, not the level. It works on its own, with Bypass on or off. When your plugin makes the audio louder, Match turns the plugin's output down to the short-term loudness of the audio before it; nothing is ever turned up. When your plugin makes it quieter, your output stays as it is and Bypass is turned down instead.
 
-Louder usually sounds better, so **Match** (off until you turn it on, saved with the project) turns the louder side down to the other's short-term loudness, and you compare the sound, not the level. Beside it, the match shows how much louder After is (**+2.1 dB**), or **measuring…** until both sides have played for about 3 seconds. With Match on, until then Before is silent rather than unmatched, which could be much louder. If your plugin's level changes a lot (a trim pulled down, a mute), the match is measured again and the headline says so. With Match off, each side plays at its own level.
+Beside Match is how much louder your plugin is (**+2.1 dB**), or **measuring…** until both sides have played for about 3 seconds. Until then your output plays at its own level, and with Match on, Bypass is silent rather than unmatched, which could be much louder. Match follows the last 3 seconds, so after a change in level (a chorus, a new setting, the plugin's own bypass) it takes that long to settle. To compare, use Scope's **Bypass** rather than the plugin's own. It starts again each time you press play, and leaves out Scope's test signals. If your plugin's level changes a lot (a trim pulled down, a mute), the match is measured again and the line above the headline says so.
 
-The comparison never plays in an offline render, and the Null tab's **Solo difference** takes over while it plays. It stops when you close the window or load a project, and only Match is saved.
+A light frame around the window shows while Bypass or Match changes what you hear, and the line above the headline says how, for example *Match on: playing 2.1 dB quieter than your plugin*. With Match on and nothing to turn down, you hear your plain output, so there is no frame.
+
+An offline bounce is never bypassed or matched: it is always your plugin's real output. If you export or print in real time, close Scope's window or turn both off first. Both work only while Scope's window is open; close it and you hear your real output again. Match stays on for the next time, and Bypass turns off then and when a project loads. The Null tab's **Solo difference** takes over while it plays.
 
 ### Measurement Safety
 

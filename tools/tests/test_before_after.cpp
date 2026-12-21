@@ -163,13 +163,17 @@ TEST_CASE ("Loudness: stereo is the average of the channels, so mono and its ste
     CHECK (stereo.lufs() == mono.lufs());
 }
 
-TEST_CASE ("Before/after: off leaves Post alone, bit for bit")
+TEST_CASE ("Before/after: with no window to show it, Bypass and Match leave Post alone, bit for bit")
 {
-    const auto x = programme (48000 * 4, 5), y = scaled (x, 0.5f);
-    auto p = monitoringProcessor();
-    p->setHearBefore (true);   // the side alone does nothing
-    const auto out = run (*p, x, y);
-    for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
+    const auto x = programme (48000 * 5, 5), y = scaled (x, 2.0f);
+    for (const bool bypass : { true, false })
+    {
+        CAPTURE (bypass);
+        auto p = monitoringProcessor();   // Match on, the plugin the louder
+        p->setBypassOn (bypass);
+        const auto out = run (*p, x, y);
+        for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
+    }
 }
 
 TEST_CASE ("Before/after: the match is Post's loudness minus Pre's, once 3 s of both are heard")
@@ -203,7 +207,7 @@ TEST_CASE ("Before/after: the match is Post's loudness minus Pre's, once 3 s of 
         auto p = monitoringProcessor();
         p->setAlignLag (lag);
         const size_t beforeAt = blockAt (4);
-        const auto out = run (*p, x, y, [&] (size_t s) { p->setBeforeAfterOn (s >= beforeAt); p->setHearBefore (true); });
+        const auto out = run (*p, x, y, [&] (size_t s) { p->setMonitorOn (s >= beforeAt); p->setBypassOn (true); });
         float db = 0.0f;
         REQUIRE (p->getLoudnessMatchDb (db));
         CHECK (std::abs (db + 12.04f) < 0.05f);
@@ -221,8 +225,8 @@ TEST_CASE ("Before/after: matched, both sides play at Post's loudness")
     auto p = monitoringProcessor();
     const size_t onAt = blockAt (4), beforeAt = blockAt (5);
     const auto out = run (*p, x, y, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= onAt);
-        p->setHearBefore (s >= beforeAt);
+        p->setMonitorOn (s >= onAt);
+        p->setBypassOn (s >= beforeAt);
     });
     // After: Post, untouched (Post is the quieter one).
     for (size_t i = onAt; i < beforeAt; ++i) REQUIRE (out[i] == y[i]);
@@ -241,8 +245,8 @@ TEST_CASE ("Before/after: when Post is louder, after is turned down and before i
     auto p = monitoringProcessor();
     const size_t onAt = blockAt (4), beforeAt = blockAt (5);
     const auto out = run (*p, x, y, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= onAt);
-        p->setHearBefore (s >= beforeAt);
+        p->setMonitorOn (s >= onAt);
+        p->setBypassOn (s >= beforeAt);
     });
     const size_t a0 = onAt + kSettle;
     CHECK (rmsOf (out, a0, beforeAt) == doctest::Approx (rmsOf (x, a0, beforeAt)).epsilon (0.01).scale (0.0));
@@ -257,8 +261,8 @@ TEST_CASE ("Before/after: with the match off, each side plays at its own level")
     p->setLoudnessMatchOn (false);
     const size_t onAt = blockAt (4), beforeAt = blockAt (5);
     const auto out = run (*p, x, y, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= onAt);
-        p->setHearBefore (s >= beforeAt);
+        p->setMonitorOn (s >= onAt);
+        p->setBypassOn (s >= beforeAt);
     });
     for (size_t i = onAt; i < beforeAt; ++i) REQUIRE (out[i] == y[i]);
     for (size_t i = beforeAt + kFade; i < out.size() - 512; ++i) REQUIRE (std::abs (out[i] - x[i]) < 1e-6f);
@@ -273,22 +277,67 @@ TEST_CASE ("Before/after: switching sides, on and off never clicks")
     auto p = monitoringProcessor();
     const auto out = run (*p, x, y, [&] (size_t s) {
         const size_t blk = s / 512;
-        p->setBeforeAfterOn (s >= 48000 * 4 && s < 48000 * 7);
-        p->setHearBefore ((blk / 20) % 2 == 1);   // a switch every 20 blocks
+        p->setMonitorOn (s >= 48000 * 4 && s < 48000 * 7);
+        p->setBypassOn ((blk / 20) % 2 == 1);   // a switch every 20 blocks
         p->setLoudnessMatchOn (s < 48000 * 6);    // and the match turned off part way
     });
     CHECK (maxStep (out, 0, n - 512) < bound);
 }
 
-TEST_CASE ("Before/after: an offline render never plays it")
+TEST_CASE ("Before/after: an offline render never plays Bypass, and is never matched")
 {
-    const auto x = programme (48000 * 5, 15), y = scaled (x, 0.5f);
+    const auto x = programme (48000 * 5, 15), y = scaled (x, 2.0f);
+    for (const bool bypass : { true, false })
+    {
+        CAPTURE (bypass);
+        auto p = monitoringProcessor();
+        p->setNonRealtime (true);
+        p->setMonitorOn (true);
+        p->setBypassOn (bypass);
+        const auto out = run (*p, x, y);
+        float db = 0.0f;
+        REQUIRE (p->getLoudnessMatchDb (db));   // there is a match to refuse
+        for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
+    }
+}
+
+TEST_CASE ("Before/after: a bounce started while Match turns Post down is Post from its first sample")
+{
+    const auto x = programme (48000 * 5, 27), y = scaled (x, 2.0f);
     auto p = monitoringProcessor();
-    p->setNonRealtime (true);
-    p->setBeforeAfterOn (true);
-    p->setHearBefore (true);
-    const auto out = run (*p, x, y);
-    for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
+    p->setMonitorOn (true);
+    const size_t bounceAt = blockAt (4);
+    const auto out = run (*p, x, y, [&] (size_t s) { p->setNonRealtime (s >= bounceAt); });
+    REQUIRE (out[bounceAt - 1] == doctest::Approx (x[bounceAt - 1]).epsilon (0.01));   // it was matched
+    for (size_t i = bounceAt; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
+}
+
+TEST_CASE ("Before/after: Match alone plays Post as it is until there is a match, then down to Pre's loudness, never up")
+{
+    const auto x = programme (48000 * 5, 29);
+    const size_t settled = blockAt (4);
+    SUBCASE ("the plugin louder: turned down, with no jump")
+    {
+        const auto y = scaled (x, 2.0f);
+        auto p = monitoringProcessor();
+        p->setMonitorOn (true);
+        size_t matchedAt = 0;
+        float db = 0.0f;
+        const auto out = run (*p, x, y, [&] (size_t s) { if (matchedAt == 0 && p->getLoudnessMatchDb (db)) matchedAt = s; });
+        REQUIRE (matchedAt > 512);
+        for (size_t i = 0; i < matchedAt - 512; ++i) REQUIRE (out[i] == y[i]);
+        for (size_t i = settled; i < out.size() - 512; ++i) REQUIRE (std::abs (out[i] - x[i]) < 1e-3f);
+        // The gain glides over kGainMs: 50 ms on, it is still on its way.
+        CHECK (rmsOf (out, matchedAt, matchedAt + 512) > 1.5f * rmsOf (x, matchedAt, matchedAt + 512));
+    }
+    SUBCASE ("the plugin quieter: left alone, bit for bit")
+    {
+        const auto y = scaled (x, 0.5f);
+        auto p = monitoringProcessor();
+        p->setMonitorOn (true);
+        const auto out = run (*p, x, y);
+        for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == y[i]);
+    }
 }
 
 TEST_CASE ("Before/after: a bounce started while listening to Before is the track from its first sample")
@@ -296,8 +345,8 @@ TEST_CASE ("Before/after: a bounce started while listening to Before is the trac
     // No fade out of the monitor into an offline render: it would be printed.
     const auto x = programme (48000 * 5, 25), y = scaled (trebleBoost (x, 1.0f), 0.3f);
     auto p = monitoringProcessor();
-    p->setBeforeAfterOn (true);
-    p->setHearBefore (true);
+    p->setMonitorOn (true);
+    p->setBypassOn (true);
     const size_t bounceAt = blockAt (4);
     const auto out = run (*p, x, y, [&] (size_t s) { p->setNonRealtime (s >= bounceAt); });
     REQUIRE (out[bounceAt - 1] != y[bounceAt - 1]);   // it was playing Before
@@ -314,9 +363,89 @@ TEST_CASE ("Before/after: listening to the difference wins")
     auto p = monitoringProcessor();
     p->setNullActive (true);
     p->setNullListen (true);
-    p->setBeforeAfterOn (true);
-    p->setHearBefore (true);
+    p->setMonitorOn (true);
+    p->setBypassOn (true);
     const auto out = run (*p, x, y);
+    for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == want[i]);
+}
+
+TEST_CASE ("Before/after: with the first Scope gone, Match lets Post back to its own level, with no jump")
+{
+    const size_t n = 48000 * 6;
+    const auto x = sine (n, 100.0, 0.25f), y = scaled (x, 2.0f);
+    auto p = monitoringProcessor();
+    p->setTestPreAbsent (true);   // no real Pre on this machine either
+    p->setMonitorOn (true);
+    const size_t goneAt = blockAt (4);
+    const auto out = run (*p, x, y, [&] (size_t s) { p->setTestPreActive (s < goneAt); });
+    REQUIRE (maxAbs (out, goneAt - 4800, goneAt) == doctest::Approx (0.25f).epsilon (0.01));
+    CHECK (maxAbs (out, goneAt + kSettle, n - 512) == doctest::Approx (0.5f).epsilon (0.01));
+    CHECK (maxStep (out, goneAt - 512, n - 512) < 1.1f * maxStep (y, 0, n));
+}
+
+TEST_CASE ("Before/after: the first Scope back after a while is matched afresh, not by the old match")
+{
+    // While it is gone, the plugin's 6 dB boost is trimmed away.
+    const size_t goneAt = blockAt (4), backAt = blockAt (5), end = blockAt (6.5);
+    const auto x = programme (end, 35);
+    auto y = scaled (x, 2.0f);
+    for (size_t i = goneAt; i < end; ++i) y[i] = x[i];
+    auto p = monitoringProcessor();
+    p->setTestPreAbsent (true);
+    p->setMonitorOn (true);
+    float db = 0.0f;
+    const auto out = run (*p, x, y, [&] (size_t s)
+    {
+        if (s == goneAt) REQUIRE (p->getLoudnessMatchDb (db));
+        if (s > goneAt)  CHECK_FALSE (p->getMatchInForceDb (db));   // the readout has none either
+        p->setTestPreActive (s < goneAt || s >= backAt);
+    });
+    for (size_t i = goneAt + kSettle; i < end - 512; ++i) REQUIRE (std::abs (out[i] - y[i]) < 1e-4f);
+}
+
+TEST_CASE ("Before/after: a test signal is not measured: the music's match holds through it and after it")
+{
+    // The music 6 dB louder through the plugin; the test tone, 12 dB hotter, untouched by it.
+    const size_t toneAt = blockAt (4), toneEnd = blockAt (8);
+    auto x = programme (48000 * 9, 33), y = scaled (x, 2.0f);
+    const auto tone = sine (x.size(), 1000.0, 0.5f);
+    const size_t tail = blockAt (8.2);   // Pre hears of the stop a little late
+    for (size_t i = toneAt; i < tail; ++i) x[i] = y[i] = tone[i];
+    auto play = [&] (scope::CmdBlock on)
+    {
+        auto p = monitoringProcessor();
+        p->setMonitorOn (true);
+        run (*p, x, y, [&] (size_t s)
+        {
+            if (s == toneAt)  p->postCommand (on);
+            if (s == toneEnd) p->postCommand ({});
+            float db = 0.0f;
+            if (s >= toneAt) { REQUIRE (p->getLoudnessMatchDb (db)); REQUIRE (std::abs (db - 6.02f) < 0.1f); }
+        });
+    };
+    scope::CmdBlock c;
+    SUBCASE ("the tone")  { c.testToneActive = 1; play (c); }
+    SUBCASE ("the noise") { c.measureActive = 1; play (c); }
+    SUBCASE ("the ramp, step and sweeps") { c.dynMeasureMode = scope::StimLevelRamp; play (c); }
+}
+
+TEST_CASE ("Before/after: the difference plays at its own level under Match, with the plugin the louder")
+{
+    const auto x = programme (48000 * 5, 31), y = scaled (trebleBoost (x, 1.0f), 2.0f);
+    auto difference = [&] (bool match)
+    {
+        auto p = monitoringProcessor();
+        p->setLoudnessMatchOn (match);
+        p->setMonitorOn (true);
+        p->setNullActive (true);
+        p->setNullListen (true);
+        const auto out = run (*p, x, y);
+        float db = 0.0f;
+        REQUIRE (p->getLoudnessMatchDb (db));
+        REQUIRE (db > 3.0f);
+        return out;
+    };
+    const auto want = difference (false), out = difference (true);
     for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == want[i]);
 }
 
@@ -332,8 +461,8 @@ TEST_CASE ("Before/after: a missed Pre block is silence, faded, never Post, and 
     const size_t at = 48000 * 4 + 512 * 4;   // block-aligned, Before is on by then
     float dbBefore = 0.0f;
     const auto out = run (*p, src, y, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= 48000 * 4);
-        p->setHearBefore (true);
+        p->setMonitorOn (s >= 48000 * 4);
+        p->setBypassOn (true);
         if (s == at) { REQUIRE (p->getLoudnessMatchDb (dbBefore)); p->missPreBlockForTest(); }
     });
     const float bound = 2.0f * (float) (juce::MathConstants<double>::twoPi * 100.0 / scopetest::kSR * 0.5);
@@ -384,8 +513,8 @@ TEST_CASE ("Before/after: host bypass and back fades in again")
     const size_t n = 48000 * 6;
     const auto x = sine (n, 100.0, 0.5f), y = sine (n, 150.0, 0.25f);
     auto p = monitoringProcessor();
-    p->setBeforeAfterOn (true);
-    p->setHearBefore (true);
+    p->setMonitorOn (true);
+    p->setBypassOn (true);
     const size_t from = 48000 * 4, to = from + 512 * 8;
     std::vector<float> out (n, 0.0f);
     juce::MidiBuffer m;
@@ -414,23 +543,23 @@ TEST_CASE ("Before/after: the match on/off is saved; a project without it loads 
 {
     auto p = monitoringProcessor();
     p->setLoudnessMatchOn (false);
-    p->setBeforeAfterOn (true);
+    p->setBypassOn (true);
     juce::MemoryBlock state;
     p->getStateInformation (state);
     auto q = monitoringProcessor();
     q->setStateInformation (state.getData(), (int) state.getSize());
     CHECK_FALSE (q->isLoudnessMatchOn());
-    CHECK_FALSE (q->isBeforeAfterOn());   // listening is never restored
+    CHECK_FALSE (q->isBypassOn());   // listening is never restored
 
-    // Loaded while hearing Before (a host or preset load): the comparison
-    // stops and goes back to After, so Before never plays unmatched in a
-    // project with the match off.
+    // Loaded while Bypass is on (a host or preset load): it goes off, so it
+    // never plays unmatched, unasked, in a project with the match off. The
+    // window is still open, so the project's Match can play.
     auto h = monitoringProcessor();
-    h->setBeforeAfterOn (true);
-    h->setHearBefore (true);
+    h->setMonitorOn (true);
+    h->setBypassOn (true);
     h->setStateInformation (state.getData(), (int) state.getSize());
-    CHECK_FALSE (h->isBeforeAfterOn());
-    CHECK_FALSE (h->isHearingBefore());
+    CHECK (h->isMonitorOn());
+    CHECK_FALSE (h->isBypassOn());
 
     auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
     REQUIRE (xml != nullptr);
@@ -439,6 +568,14 @@ TEST_CASE ("Before/after: the match on/off is saved; a project without it loads 
     juce::AudioProcessor::copyXmlToBinary (*xml, old);
     auto r = monitoringProcessor();
     r->setLoudnessMatchOn (true);
+    r->setStateInformation (old.getData(), (int) old.getSize());
+    CHECK_FALSE (r->isLoudnessMatchOn());
+
+    // Saved on by a Scope whose Match did nothing until you compared (2.0.0
+    // and 2.0.1 had it on by default): off, so the mix isn't turned down.
+    xml->setAttribute ("version", 2);
+    xml->setAttribute ("loudnessMatch", 1);
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
     r->setStateInformation (old.getData(), (int) old.getSize());
     CHECK_FALSE (r->isLoudnessMatchOn());
 
@@ -478,8 +615,8 @@ TEST_CASE ("Before/after: a lag change while hearing Before waits for a fade, ne
     auto p = monitoringProcessor();
     const size_t lockAt = blockAt (5);
     const auto out = run (*p, c.pre, c.post, [&] (size_t s) {
-        p->setBeforeAfterOn (true);
-        p->setHearBefore (true);
+        p->setMonitorOn (true);
+        p->setBypassOn (true);
         p->setAlignLag (s >= lockAt ? 2048 : 0);
     });
     CHECK (maxStep (out, blockAt (4), c.n - 512) < c.bound);
@@ -495,8 +632,8 @@ TEST_CASE ("Before/after: a channel change while hearing Before waits for a fade
     // hard cut would hide.
     const size_t at = blockAt (5) + 512 * 3;
     const auto out = run (*p, c.pre, c.post, [&] (size_t s) {
-        p->setBeforeAfterOn (true);
-        p->setHearBefore (true);
+        p->setMonitorOn (true);
+        p->setBypassOn (true);
         p->setChannelMode (s >= at ? P::ChanL : P::ChanLR);
     });
     CHECK (maxStep (out, blockAt (4), c.n - 512) < c.bound);
@@ -509,8 +646,8 @@ TEST_CASE ("Before/after: matched, Before is silent until there is a match")
     // 30 dB louder than anything heard so far.
     const auto x = programme (48000 * 5, 27), y = scaled (x, 0.0316f);
     auto p = monitoringProcessor();
-    p->setBeforeAfterOn (true);
-    p->setHearBefore (true);
+    p->setMonitorOn (true);
+    p->setBypassOn (true);
     float db = 0.0f;
     size_t valid = 0;
     const auto out = run (*p, x, y, [&] (size_t s) { if (valid == 0 && p->getLoudnessMatchDb (db)) valid = s; });
@@ -523,8 +660,8 @@ TEST_CASE ("Before/after: a difference too big to be the same sound is not match
 {
     const auto x = programme (48000 * 5, 29), y = scaled (x, 0.003f);   // -50 dB
     auto p = monitoringProcessor();
-    p->setBeforeAfterOn (true);
-    p->setHearBefore (true);
+    p->setMonitorOn (true);
+    p->setBypassOn (true);
     const auto out = run (*p, x, y);
     float db = 0.0f;
     CHECK_FALSE (p->getLoudnessMatchDb (db));
@@ -577,8 +714,8 @@ TEST_CASE ("Before/after: a mono Post hears stereo Pre as its mid, and matches i
     p->prepareToPlay (scopetest::kSR, 512);
     p->setTestPreActive (true);
     p->setLoudnessMatchOn (true);
-    p->setBeforeAfterOn (true);
-    p->setHearBefore (true);
+    p->setMonitorOn (true);
+    p->setBypassOn (true);
     std::vector<float> out (n, 0.0f), mid (n);
     for (size_t i = 0; i < n; ++i) mid[i] = 0.5f * (l[i] + r[i]);
     for (size_t s = 0; s + 512 <= n; s += 512)
@@ -607,8 +744,8 @@ TEST_CASE ("Before/after: Before comes in at the match from its first sample, no
     SUBCASE ("Before chosen before there was a match")
     {
         auto p = monitoringProcessor();
-        p->setBeforeAfterOn (true);
-        p->setHearBefore (true);
+        p->setMonitorOn (true);
+        p->setBypassOn (true);
         float db = 0.0f;
         size_t valid = 0;
         const auto out = run (*p, x, y, [&] (size_t s) { if (valid == 0 && p->getLoudnessMatchDb (db)) valid = s; });
@@ -618,9 +755,9 @@ TEST_CASE ("Before/after: Before comes in at the match from its first sample, no
     SUBCASE ("Before already chosen when before/after is turned on")
     {
         auto p = monitoringProcessor();
-        p->setHearBefore (true);
+        p->setBypassOn (true);
         const size_t onAt = blockAt (5);
-        const auto out = run (*p, x, y, [&] (size_t s) { p->setBeforeAfterOn (s >= onAt); });
+        const auto out = run (*p, x, y, [&] (size_t s) { p->setMonitorOn (s >= onAt); });
         CHECK (loudness (out, onAt) < loudness (y, onAt) + 1.0);
     }
 }
@@ -641,8 +778,8 @@ TEST_CASE ("Before/after: a match the plugin has left behind is dropped, and Bef
         float db = 0.0f;
         const auto out = run (*p, x, y, [&] (size_t s) {
             if (s == blockAt (4.5)) CHECK (p->getLoudnessMatchDb (db));
-            p->setBeforeAfterOn (s >= beforeAt);
-            p->setHearBefore (true);
+            p->setMonitorOn (s >= beforeAt);
+            p->setBypassOn (true);
         });
         CHECK_FALSE (p->getLoudnessMatchDb (db));
         CHECK (maxAbs (out, beforeAt + kFade, n - 512) == 0.0f);
@@ -712,8 +849,8 @@ TEST_CASE ("Before/after: a match the plugin has just left is dropped within a s
         auto p = monitoringProcessor();
         const size_t beforeAt = blockAt (9.5);   // dropped after 5 of Pre's loud segments: about 1 s
         const auto out = run (*p, x, y, [&] (size_t s) {
-            p->setBeforeAfterOn (s >= beforeAt);
-            p->setHearBefore (true);
+            p->setMonitorOn (s >= beforeAt);
+            p->setBypassOn (true);
         });
         // Never louder than Post: silent until the match is made again on
         // the new level (after Post has faded out).
@@ -735,8 +872,8 @@ TEST_CASE ("Before/after: dropping the match while Before plays fades out with n
     for (size_t i = mute; i < n; ++i) y[i] = 0.0f;
     auto p = monitoringProcessor();
     const auto out = run (*p, x, y, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= blockAt (4));
-        p->setHearBefore (true);
+        p->setMonitorOn (s >= blockAt (4));
+        p->setBypassOn (true);
     });
     float db = 0.0f;
     CHECK_FALSE (p->getLoudnessMatchDb (db));
@@ -777,8 +914,8 @@ TEST_CASE ("Before/after: through a gate, Before keeps every phrase onset and th
     GatedCase c (0.5f);
     auto p = monitoringProcessor();
     const auto out = run (*p, c.pre, c.post, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= blockAt (4));
-        p->setHearBefore (true);
+        p->setMonitorOn (s >= blockAt (4));
+        p->setBypassOn (true);
     });
     float db = 0.0f;
     REQUIRE (p->getLoudnessMatchDb (db));
@@ -798,8 +935,8 @@ TEST_CASE ("Before/after: through a gate with make-up gain, After holds its leve
     GatedCase c (2.0f);
     auto p = monitoringProcessor();
     const auto out = run (*p, c.pre, c.post, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= blockAt (4));
-        p->setHearBefore (false);
+        p->setMonitorOn (s >= blockAt (4));
+        p->setBypassOn (false);
     });
     float db = 0.0f;
     REQUIRE (p->getLoudnessMatchDb (db));
@@ -823,8 +960,8 @@ TEST_CASE ("Before/after: when a match is dropped, After keeps its level until t
     for (size_t i = at; i < n; ++i) y[i] *= 0.056f;
     auto p = monitoringProcessor();
     const auto out = run (*p, x, y, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= blockAt (4));
-        p->setHearBefore (false);
+        p->setMonitorOn (s >= blockAt (4));
+        p->setBypassOn (false);
     });
     for (size_t w = at; w + 4800 < blockAt (8.9); w += 4800)
     {
@@ -853,8 +990,8 @@ TEST_CASE ("Before/after: a gate that takes out the bleed between drum hits leav
     }
     auto p = monitoringProcessor();
     const auto out = run (*p, pre, post, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= blockAt (4));
-        p->setHearBefore (true);
+        p->setMonitorOn (s >= blockAt (4));
+        p->setBypassOn (true);
     });
     float db = 0.0f;
     REQUIRE (p->getLoudnessMatchDb (db));
@@ -883,8 +1020,8 @@ TEST_CASE ("Before/after: a tom gate with 2 s of bleed between fills leaves Befo
     }
     auto p = monitoringProcessor();
     const auto out = run (*p, pre, post, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= blockAt (8));
-        p->setHearBefore (true);
+        p->setMonitorOn (s >= blockAt (8));
+        p->setBypassOn (true);
     });
     float db = 0.0f;
     REQUIRE (p->getLoudnessMatchDb (db));
@@ -908,8 +1045,8 @@ TEST_CASE ("Before/after: a limiter flattening one loud hit doesn't drop the mat
     for (size_t i = hit; i < hit + 4800; ++i) pre[i] *= 20.0f;
     auto p = monitoringProcessor();
     const auto out = run (*p, pre, post, [&] (size_t s) {
-        p->setBeforeAfterOn (s >= blockAt (4));
-        p->setHearBefore (true);
+        p->setMonitorOn (s >= blockAt (4));
+        p->setBypassOn (true);
     });
     float db = 0.0f;
     REQUIRE (p->getLoudnessMatchDb (db));
@@ -972,7 +1109,7 @@ TEST_CASE ("Before/after: play after a stop starts a new match, and After isn't 
         else if (i < playAt) pre[i] = post[i] = 0.0f;
     }
     auto p = monitoringProcessor();
-    p->setBeforeAfterOn (true);   // hearing After, matched
+    p->setMonitorOn (true);   // hearing After, matched
     float matchAtStop = 0.0f;
     const auto out = run (*p, pre, post, [&] (size_t s) {
         if (s == stopAt) REQUIRE (p->getLoudnessMatchDb (matchAtStop));
@@ -994,7 +1131,7 @@ TEST_CASE ("Before/after: one stopped block, as at a loop, keeps the match")
     const auto x = programme (n, 29);
     const auto post = scaled (x, 7.943f);   // +18 dB
     auto p = monitoringProcessor();
-    p->setBeforeAfterOn (true);
+    p->setMonitorOn (true);
     float before = 0.0f;
     run (*p, x, post, [&] (size_t s) {
         if (s == blip) REQUIRE (p->getLoudnessMatchDb (before));

@@ -377,7 +377,7 @@ void PostProcessor::holdModeWhileListening (AnaBlock& in)
 {
     int mode = m_channelMode.load();
     int alignLag = m_alignLag.load();
-    // Before/after's Pre too: it plays the whole programme, not a residual.
+    // Bypass's Pre too: it plays the whole programme, not a residual.
     m_listen.holdMode (mode, alignLag, m_ba.preAudible());
     in.mode = mode;
     in.alignLag = alignLag;
@@ -711,7 +711,7 @@ void PostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer
 }
 
 // Whether the analysis channel is silent while Post has audio. Read
-// before playDifference or Before/After replace Post's output.
+// before playDifference or playBeforeAfter replace Post's output.
 void PostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const scope::ChannelSilence::Levels post { loudestRawMeanSquare (buffer, in.numCh, in.numSmp),
@@ -745,35 +745,52 @@ void PostProcessor::playDifference (juce::AudioBuffer<float>& buffer, const AnaB
     m_nullPlayedDb.store (m_listen.playedDb());
 }
 
+// A test signal is playing, or has just stopped and may still be on its way
+// through the plugin: not the music the match is made on.
+bool PostProcessor::testSignalAbout (int numSmp)
+{
+    if (m_signalAsked.load())
+        m_baSignalLeft = (juce::int64) (kSignalTailS * scope::rateOrFallback (getSampleRate()));
+    else
+        m_baSignalLeft = juce::jmax ((juce::int64) 0, m_baSignalLeft - numSmp);
+    return m_baSignalLeft > 0;
+}
+
+// Play after a stop, or the first Scope back after a while, starts a new
+// match. The one held over the gap may be from other audio, or another setting
+// of the plugin, and would turn Post down until a new one formed. Bypass stays
+// silent meanwhile, and Post starts at its own level rather than gliding up
+// from the old match. Only a gap of a quarter of a second or more: a host that
+// reports one stopped block at a loop or a locate keeps its match.
+void PostProcessor::forgetMatchAfterGap (int numSmp)
+{
+    if (! m_transportPlaying.load() || ! isPreActive())
+    {
+        m_baGap += (juce::int64) numSmp;
+        return;
+    }
+    const double sr = scope::rateOrFallback (getSampleRate());
+    if (m_baGap > 0 && m_baGap >= (juce::int64) (0.25 * sr))
+        m_ba.forgetMatch();
+    m_baGap = 0;
+}
+
 // The loudness of Post's own output (before any listening) and of the
 // aligned Pre, on real Pre only.
 void PostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    // Play after a stop starts a new match. The one held over the stop may
-    // be from other audio, or another setting of the plugin, and would turn
-    // After down until a new one formed. Before stays silent meanwhile, and
-    // After starts at its own level rather than gliding up from the old match.
-    // Only a stop of a quarter of a second or more: a host that reports one
-    // stopped block at a loop or a locate keeps its match.
-    if (! m_transportPlaying.load())
-        m_baStopped += (juce::int64) in.numSmp;
-    else
-    {
-        const double sr = scope::rateOrFallback (getSampleRate());
-        if (m_baStopped > 0 && m_baStopped >= (juce::int64) (0.25 * sr))
-            m_ba.forgetMatch();
-        m_baStopped = 0;
-    }
-
+    forgetMatchAfterGap (in.numSmp);
     const int n = in.numSmp, outCh = buffer.getNumChannels();
     if (n <= 0 || outCh <= 0) return;
     const bool allReal = alignedRealFlags (n, in.alignLag, m_baReal.data(), m_baGateOk.data());
     const float* postL = buffer.getReadPointer (0);
     const float* postR = outCh > 1 ? buffer.getReadPointer (1) : postL;
-    m_ba.measure (postL, postR, m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), n, allReal, outCh == 1);
+    if (! testSignalAbout (n))
+        m_ba.measure (postL, postR, m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), n, allReal, outCh == 1);
     const float none = std::numeric_limits<float>::quiet_NaN();
-    m_baReadout.store ({ m_ba.matchValid()   ? m_ba.matchDb() : none,
-                         m_ba.matchInForce() ? m_ba.matchDb() : none });
+    const bool sending = isPreActive();   // with none, the last match is no reading
+    m_baReadout.store ({ sending && m_ba.matchValid()   ? m_ba.matchDb() : none,
+                         sending && m_ba.matchInForce() ? m_ba.matchDb() : none });
 }
 
 void PostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const AnaBlock& in)
@@ -781,10 +798,12 @@ void PostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const Ana
     // An offline render is the track from its first sample: no fade out of
     // the monitor into it.
     if (isNonRealtime()) { m_ba.reset(); return; }
-    const bool active = m_baOn.load() && ! (m_nullListen.load() && m_nullActive.load());
+    // Match needs a Pre to match to: with none sending, Post glides back to
+    // its own level, and Bypass is silent (its Pre is stale).
+    const bool active = m_baMonitor.load() && ! (m_nullListen.load() && m_nullActive.load());
     m_ba.process (buffer.getArrayOfWritePointers(), juce::jmin (buffer.getNumChannels(), scope::kMaxChannels),
                   m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), m_baReal.data(), m_baGateOk.data(),
-                  in.numSmp, active, m_baBefore.load(), m_baMatch.load(), m_listen.held());
+                  in.numSmp, active, m_baBypass.load(), m_baMatch.load() && isPreActive(), m_listen.held());
 }
 
 void PostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -980,11 +999,11 @@ void PostProcessor::setStateInformation (const void* data, int size)
         // whatever an older build saved, so no sweep starts with no view
         // asking for it.
         setDriveFamilyOn (false);
-        setLoudnessMatchOn ((bool) root.getProperty ("loudnessMatch", false));
-        // A comparison is never carried into a loaded project, which may have
-        // the match off: Before would play unmatched at once. Back to After.
-        setBeforeAfterOn (false);
-        setHearBefore (false);
+        setLoudnessMatchOn ((int) root.getProperty ("version", 0) >= kStandaloneMatchVersion
+                            && (bool) root.getProperty ("loudnessMatch", false));
+        // Bypass is never carried into a loaded project, which may have the
+        // match off: it would play unmatched at once.
+        setBypassOn (false);
     }
     // New tree, curves and generation together.
     m_uiState.load (root.getChildWithName ("UI"), [&] (int gen)

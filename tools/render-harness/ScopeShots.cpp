@@ -606,26 +606,26 @@ int main (int argc, char* argv[])
         save (*c.postEd, out, g_scale);
     };
 
-    // ── Before / After ─────────────────────────────────────────────────
-    // An EQ 3 dB louder overall: Match turns After down to Before's loudness.
-    auto compareShot = [&] (const char* side, bool match)
+    // ── Bypass and Match ───────────────────────────────────────────────
+    // An EQ 3 dB louder overall: Match turns it down to Bypass's loudness.
+    auto compareShot = [&] (bool bypass, bool match)
     {
-        return [&, side, match] (const juce::File& out)
+        return [&, bypass, match] (const juce::File& out)
         {
             Chain c (sr);
             c.source = &mix;
             c.setPlugin ({ new MixEq (sr), new Gain (3.0f), new Latency (64) });
             auto& f = c.openPost();
             selectTab (f, T::TabSpectrum);
-            if (match) click (f, "Match");   // Match starts off
-            click (f, side);
+            if (match)  click (f, "Match");   // both start off
+            if (bypass) click (f, "Bypass");
             c.play (14.0);   // the match needs three seconds of both
             save (*c.postEd, out, g_scale);
         };
     };
-    shots["compare-before"]          = compareShot ("Before", true);
-    shots["compare-after"]           = compareShot ("After", true);
-    shots["compare-after-unmatched"] = compareShot ("After", false);
+    shots["bypass"]         = compareShot (true, false);
+    shots["bypass-matched"] = compareShot (true, true);
+    shots["match"]          = compareShot (false, true);
 
     // ── TEST ────────────────────────────────────────────────────────────
     shots["harmonics"] = [&] (const juce::File& out)
