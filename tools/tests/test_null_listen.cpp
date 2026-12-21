@@ -336,6 +336,41 @@ TEST_CASE ("Null listen edges: the first fit fades the difference in")
     CHECK (rmsOf (out, c.n / 2, c.n - 512) == doctest::Approx (0.15).epsilon (0.05));
 }
 
+// Post through a hard clip far into the signal, as a saturator at high drive:
+// little of it nulls, so the difference is loud and sounds like the song.
+// It must still be Post minus the matched Pre, sample by sample.
+TEST_CASE ("Null listen through the processor: a clipped chain plays the difference, not Post, though the null is shallow")
+{
+    const auto pre = EqCase().pre;
+    std::vector<float> post (pre.size());
+    for (size_t i = 0; i < pre.size(); ++i) post[i] = juce::jlimit (-0.15f, 0.15f, pre[i]);
+
+    auto p = listeningProcessor();
+    const auto out = runListen (*p, pre, post, [] (size_t) { return true; });
+
+    scope::NullEngine::Result r;
+    p->getNull (r);
+    CHECK (r.depth == scope::NullEngine::Depth::Shallow);
+    CHECK (r.nullDepthDb > -12.0);
+
+    // The level match in closed form: the least-squares gain of Post on Pre.
+    double xy = 0.0, xx = 0.0;
+    for (size_t i = 0; i < pre.size(); ++i) { xy += (double) pre[i] * post[i]; xx += (double) pre[i] * pre[i]; }
+    const float g = (float) (xy / xx);
+
+    const size_t from = pre.size() / 2, to = pre.size() - 512;
+    std::vector<float> offDifference (pre.size()), offPost (pre.size());
+    for (size_t i = 0; i < pre.size(); ++i)
+    {
+        offDifference[i] = out[i] - (post[i] - g * pre[i]);
+        offPost[i]       = out[i] - post[i];
+    }
+    const float played = rmsOf (out, from, to);
+    CHECK (played > 0.25f * rmsOf (post, from, to));          // loud, not a residue
+    CHECK (rmsOf (offDifference, from, to) < 0.03f * played);
+    CHECK (rmsOf (offPost, from, to) > played);               // and nowhere near Post
+}
+
 TEST_CASE ("Null listen edges: leaving the tab (null off) fades back to Post")
 {
     EqCase c;

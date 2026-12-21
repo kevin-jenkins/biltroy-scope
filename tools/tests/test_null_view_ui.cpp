@@ -215,7 +215,8 @@ TEST_CASE ("Null tab: the first reading shown is read at the edges, not held fro
 
 TEST_CASE ("Null tab: the listen note fits on one line beside the buttons, at the default and the smallest size")
 {
-    using D = scope::NullEngine::Depth;
+    using NE = scope::NullEngine;
+    using D = NE::Depth;
     namespace tk = biltroy::theme;
     P p;
     p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
@@ -233,6 +234,7 @@ TEST_CASE ("Null tab: the listen note fits on one line beside the buttons, at th
             const auto area = v.noteAreaForTest();
             CHECK (area.getRight() <= v.soloButtonForTest().getX());
             CHECK (scope::theme::textWidth (font, scope::nullListenNote (d)) <= area.getWidth());
+            CHECK (scope::theme::textWidth (font, scope::nullSoloCue (d, -NE::kShallowNullDb)) <= area.getWidth());
         }
     }
 }
@@ -288,4 +290,83 @@ TEST_CASE ("Null tab: music through a compressor or a static EQ shows the right 
     auto hp = scopetest::Biquad::highPass (scopetest::kSR, 400.0, 0.7071);
     playThrough (p, *e, [&] (float x) { return (float) hp.process (x); }, 8);
     CHECK (v.listenNote() == scope::nullListenNote (scope::NullEngine::Depth::Shallow));
+}
+
+TEST_CASE ("Null solo cue: the words, by case, with the depth")
+{
+    using D = scope::NullEngine::Depth;
+    CHECK (scope::nullSoloCue (D::Shallow, -8.4)
+           == "The difference holds most of the song: the plugin changes a lot, so it nulls only to -8 dB.");
+    CHECK (scope::nullSoloCue (D::Compressing, -11.6)
+           == "The difference holds most of the song: the plugin keeps changing the level, so it nulls only to -12 dB.");
+    CHECK (scope::nullSoloCue (D::Deep, -45.0).isEmpty());
+}
+
+namespace
+{
+// The note row has text in Solo's amber (its other text is grey).
+bool noteIsAmber (NullView& v)
+{
+    const auto img = noteSnapshot (v);
+    for (int y = 0; y < img.getHeight(); ++y)
+        for (int x = 0; x < img.getWidth(); ++x)
+            if (const auto c = img.getPixelAt (x, y); c.getRed() - c.getBlue() > 80) return true;
+    return false;
+}
+} // namespace
+
+// A saturator at high drive: the difference sounds like the whole song, so
+// while Solo plays it the row beside the button says why, in Solo's amber.
+TEST_CASE ("Null tab: soloing a shallow null says so beside Solo, and stops saying so when it isn't heard or nulls")
+{
+    P p;
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
+    p.setTestPreActive (true);
+    auto e = openEditor (p);
+    e->selectTabForTest (E::TabNull);
+    e->setNullLagLockedForTest (true);
+    auto& v = e->content().nullView();
+    auto& solo = v.soloButtonForTest();
+    const juce::String plainTip (scope::SoloButton::kTooltip);
+    const auto saturator = [] (float x) { return juce::jlimit (-0.02f, 0.02f, x); };
+
+    playThrough (p, *e, saturator, 4);
+    REQUIRE (v.listenNote().isNotEmpty());
+    CHECK (v.soloCue().isEmpty());                                // not soloing yet: the plain note
+    CHECK_FALSE (noteIsAmber (v));
+    CHECK (solo.getTooltip() == plainTip + " " + v.listenNote());   // what to expect, before it is pressed
+
+    e->setNullListenForTest (true);
+    playThrough (p, *e, saturator, 1);
+    REQUIRE (solo.isAmber());
+    scope::NullEngine::Result r;
+    p.getNull (r);
+    CHECK (v.soloCue() == scope::nullSoloCue (r.depth, r.nullDepthDb));
+    CHECK (v.soloCue().startsWith ("The difference holds most of the song"));
+    CHECK (noteIsAmber (v));
+
+    // An offline render plays the track, so nothing is soloed.
+    p.setNonRealtime (true);
+    e->tickForTest();
+    CHECK (v.soloCue().isEmpty());
+    CHECK_FALSE (noteIsAmber (v));
+    p.setNonRealtime (false);
+    e->tickForTest();
+    CHECK (v.soloCue().isNotEmpty());
+
+    // Solo off: the plain note is back.
+    e->setNullListenForTest (false);
+    e->tickForTest();
+    CHECK (v.soloCue().isEmpty());
+    CHECK (v.listenNote().isNotEmpty());
+    CHECK_FALSE (noteIsAmber (v));
+
+    // Soloing a chain that nulls: nothing to explain.
+    e->setNullListenForTest (true);
+    p.resetNull();
+    playThrough (p, *e, [] (float x) { return 0.5f * x; }, 4);
+    REQUIRE (solo.isAmber());
+    CHECK (v.soloCue().isEmpty());
+    CHECK_FALSE (noteIsAmber (v));
+    CHECK (solo.getTooltip() == plainTip);
 }

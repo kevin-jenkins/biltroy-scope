@@ -26,6 +26,9 @@ struct NullHeadline
     help::Topic topic = help::Topic::none;   // what "What does this mean?" explains
 };
 
+// A null's depth as every line about it writes it.
+inline juce::String nullDepthText (double depthDb) { return juce::String (juce::roundToInt (depthDb)) + " dB"; }
+
 static constexpr double kNullIdenticalDb = -90.0;
 static constexpr double kNullTransparentDb = -60.0;
 static constexpr double kNullSubtleDb = -NullEngine::kShallowNullDb;   // "a small change" or "clearly changes"
@@ -86,7 +89,7 @@ inline NullHeadline nullHeadline (const NullEngine::Result& r, const NullVerdict
     }
     h.hasDepth = true;
     h.depthDb  = r.nullDepthDb;
-    const juce::String num = juce::String (juce::roundToInt (r.nullDepthDb)) + " dB";
+    const auto num = nullDepthText (r.nullDepthDb);
 
     juce::StringArray matched;
     if (v.matched)
@@ -143,6 +146,24 @@ inline juce::String nullListenNote (NullEngine::Depth d)
             return "The plugin changes a lot here, so most of the song comes through in the difference.";
         case NullEngine::Depth::Deep:
             break;
+    }
+    return {};
+}
+
+// The same while the difference plays: said in terms of what is heard, so a
+// Solo that sounds like the whole song reads as a shallow null, not as a
+// switch that did nothing. Ends with the depth, next to the buttons.
+inline juce::String nullSoloCue (NullEngine::Depth d, double depthDb)
+{
+    const auto cue = [&] (const char* why)
+    {
+        return juce::String ("The difference holds most of the song: ") + why + ", so it nulls only to " + nullDepthText (depthDb) + ".";
+    };
+    switch (d)
+    {
+        case NullEngine::Depth::Compressing: return cue ("the plugin keeps changing the level");
+        case NullEngine::Depth::Shallow:     return cue ("the plugin changes a lot");
+        case NullEngine::Depth::Deep:        break;
     }
     return {};
 }

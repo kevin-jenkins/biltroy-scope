@@ -25,7 +25,7 @@ SoloButton::SoloButton()
       m_headphones (juce::Drawable::parseSVGPath (kHeadphonesPath))
 {
     setClickingTogglesState (true);
-    setTooltip ("Hear only what the plugin changes: Post minus Pre, matched in delay and level.");
+    setTooltip (kTooltip);
 }
 
 void SoloButton::paintButton (juce::Graphics& g, bool over, bool down)

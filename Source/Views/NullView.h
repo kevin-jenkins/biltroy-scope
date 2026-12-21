@@ -37,6 +37,9 @@ public:
     // Under the headline: why the difference holds most of the song, when it
     // does. Empty for a deep null or while nothing is shown.
     juce::String listenNote() const;
+    // What takes its place while the difference is heard: the same, with the
+    // null's depth, in Solo's amber beside the buttons. Empty otherwise.
+    juce::String soloCue() const;
 
     // From the editor's LagTracker, every tick. Listen can only be pressed
     // once the delay is known, and turns off if it isn't any more, so it
@@ -114,6 +117,7 @@ private:
     };
     Mapping mapping() const;
     void drawFrame (juce::Graphics&, const Mapping&) const;
+    void drawNote (juce::Graphics&) const;
     void drawZoomedGrid (juce::Graphics&, const Mapping&) const;
     void drawFixedGrid (juce::Graphics&, const Mapping&) const;
     void drawEmpty (juce::Graphics&, const Mapping&) const;
