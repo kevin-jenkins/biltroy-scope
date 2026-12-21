@@ -755,26 +755,30 @@ bool PostProcessor::testSignalAbout (int numSmp)
     return m_baSignalLeft > 0;
 }
 
+// Play after a stop, or the first Scope back after a while, starts a new
+// match. The one held over the gap may be from other audio, or another setting
+// of the plugin, and would turn Post down until a new one formed. Bypass stays
+// silent meanwhile, and Post starts at its own level rather than gliding up
+// from the old match. Only a gap of a quarter of a second or more: a host that
+// reports one stopped block at a loop or a locate keeps its match.
+void PostProcessor::forgetMatchAfterGap (int numSmp)
+{
+    if (! m_transportPlaying.load() || ! isPreActive())
+    {
+        m_baGap += (juce::int64) numSmp;
+        return;
+    }
+    const double sr = scope::rateOrFallback (getSampleRate());
+    if (m_baGap > 0 && m_baGap >= (juce::int64) (0.25 * sr))
+        m_ba.forgetMatch();
+    m_baGap = 0;
+}
+
 // The loudness of Post's own output (before any listening) and of the
 // aligned Pre, on real Pre only.
 void PostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
-    // Play after a stop starts a new match. The one held over the stop may
-    // be from other audio, or another setting of the plugin, and would turn
-    // After down until a new one formed. Before stays silent meanwhile, and
-    // After starts at its own level rather than gliding up from the old match.
-    // Only a stop of a quarter of a second or more: a host that reports one
-    // stopped block at a loop or a locate keeps its match.
-    if (! m_transportPlaying.load())
-        m_baStopped += (juce::int64) in.numSmp;
-    else
-    {
-        const double sr = scope::rateOrFallback (getSampleRate());
-        if (m_baStopped > 0 && m_baStopped >= (juce::int64) (0.25 * sr))
-            m_ba.forgetMatch();
-        m_baStopped = 0;
-    }
-
+    forgetMatchAfterGap (in.numSmp);
     const int n = in.numSmp, outCh = buffer.getNumChannels();
     if (n <= 0 || outCh <= 0) return;
     const bool allReal = alignedRealFlags (n, in.alignLag, m_baReal.data(), m_baGateOk.data());
@@ -783,8 +787,9 @@ void PostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, 
     if (! testSignalAbout (n))
         m_ba.measure (postL, postR, m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), n, allReal, outCh == 1);
     const float none = std::numeric_limits<float>::quiet_NaN();
-    m_baReadout.store ({ m_ba.matchValid()   ? m_ba.matchDb() : none,
-                         m_ba.matchInForce() ? m_ba.matchDb() : none });
+    const bool sending = isPreActive();   // with none, the last match is no reading
+    m_baReadout.store ({ sending && m_ba.matchValid()   ? m_ba.matchDb() : none,
+                         sending && m_ba.matchInForce() ? m_ba.matchDb() : none });
 }
 
 void PostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const AnaBlock& in)

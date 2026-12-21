@@ -738,7 +738,7 @@ private:
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
-    juce::int64                   m_baStopped = 0;         // audio thread: samples the transport has been stopped for
+    juce::int64                   m_baGap = 0;             // audio thread: samples the transport has been stopped, or Pre gone, for
     std::atomic<bool>             m_released { false };   // see isReleased
     std::atomic<bool>             m_linearMeasuring  { false };
     std::atomic<bool>             m_hostBlockTooLarge { false };
@@ -797,6 +797,7 @@ private:
     static constexpr double                kSignalTailS = 0.5;       // it is still on its way out this long after
     juce::int64                            m_baSignalLeft = 0;        // audio thread: samples until the match measures again
     bool testSignalAbout (int numSmp);
+    void forgetMatchAfterGap (int numSmp);
     std::atomic<BaReadout>                 m_baReadout { kNoMatch };   // one atomic: the two never tear
     static_assert (std::atomic<BaReadout>::is_always_lock_free);
     scope::ListenDifference                  m_listen;                  // audio thread (Listen.h)

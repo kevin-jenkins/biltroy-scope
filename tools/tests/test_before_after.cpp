@@ -383,6 +383,26 @@ TEST_CASE ("Before/after: with the first Scope gone, Match lets Post back to its
     CHECK (maxStep (out, goneAt - 512, n - 512) < 1.1f * maxStep (y, 0, n));
 }
 
+TEST_CASE ("Before/after: the first Scope back after a while is matched afresh, not by the old match")
+{
+    // While it is gone, the plugin's 6 dB boost is trimmed away.
+    const size_t goneAt = blockAt (4), backAt = blockAt (5), end = blockAt (6.5);
+    const auto x = programme (end, 35);
+    auto y = scaled (x, 2.0f);
+    for (size_t i = goneAt; i < end; ++i) y[i] = x[i];
+    auto p = monitoringProcessor();
+    p->setTestPreAbsent (true);
+    p->setMonitorOn (true);
+    float db = 0.0f;
+    const auto out = run (*p, x, y, [&] (size_t s)
+    {
+        if (s == goneAt) REQUIRE (p->getLoudnessMatchDb (db));
+        if (s > goneAt)  CHECK_FALSE (p->getMatchInForceDb (db));   // the readout has none either
+        p->setTestPreActive (s < goneAt || s >= backAt);
+    });
+    for (size_t i = goneAt + kSettle; i < end - 512; ++i) REQUIRE (std::abs (out[i] - y[i]) < 1e-4f);
+}
+
 TEST_CASE ("Before/after: a test signal is not measured: the music's match holds through it and after it")
 {
     // The music 6 dB louder through the plugin; the test tone, 12 dB hotter, untouched by it.
