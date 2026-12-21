@@ -12,18 +12,20 @@
       tail, a stale Pre block), or dropped when Post leaves it (see
       measure()). It is only measured on real Pre: a block with stale
       aligned Pre is left out of both meters, so they stay in step.
-    - The monitor: Post's output becomes the aligned Pre ("Before") or Post
-      ("After"), crossfaded over kFadeMs. With the match on, the louder of
-      the two is turned down by the match (never up: nothing new can clip),
-      smoothed over kGainMs. Until there is a match, Before is silent rather
-      than unmatched, which could be far louder than what was playing.
+    - The monitor: Post's output becomes the aligned Pre ("Before", the title
+      bar's Bypass) or stays Post ("After"), crossfaded over kFadeMs. With
+      the match on, the louder of the two is turned down by the match (never
+      up: nothing new can clip), smoothed over kGainMs. Until there is a
+      match, After plays at its own level, and Before is silent rather than
+      unmatched, which could be far louder than what was playing.
       Stale Pre plays silence, faded out a fade ahead of it, as the null's
       listen does. Inactive, the output is Post, untouched, once the fades
       have run out.
 
     No JUCE, no locks, no allocation after prepare(). The owner publishes
-    matchDb() for the readout and decides when the monitor may run (never
-    in an offline render: a bounce must be the track).
+    matchDb() for the readout and decides when the monitor may run (only while
+    a window shows it, and never in an offline render: a bounce must be the
+    track).
   ==============================================================================
 */
 #pragma once

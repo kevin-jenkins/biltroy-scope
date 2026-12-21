@@ -48,9 +48,8 @@ own, so it never meets a Scope a running host has open.
 With no shot names it renders them all, one PNG each: `tone`, `dynamics`,
 `waveform`, `out-vs-in`, `stereo`, `null`, `harmonics`, `smpte`, `eq-curve`,
 `stored-curves`, `measuring-amber`, `by-level`, `compression`,
-`attack-release`, `distortion`, `pre-panel`, `about`, `compare-before`,
-`compare-after`, `compare-after-unmatched` (Before / After, the last with
-Match off), `social` (1200 x 630), and
+`attack-release`, `distortion`, `pre-panel`, `about`, `bypass`,
+`bypass-matched`, `match` (Match on its own), `social` (1200 x 630), and
 `hero-tone`, `hero-dynamics`, `hero-null`, `hero-stereo` at 2x. A full run
 plays about four minutes of audio in real time.
 

@@ -377,7 +377,7 @@ void PostProcessor::holdModeWhileListening (AnaBlock& in)
 {
     int mode = m_channelMode.load();
     int alignLag = m_alignLag.load();
-    // Before/after's Pre too: it plays the whole programme, not a residual.
+    // Bypass's Pre too: it plays the whole programme, not a residual.
     m_listen.holdMode (mode, alignLag, m_ba.preAudible());
     in.mode = mode;
     in.alignLag = alignLag;
@@ -711,7 +711,7 @@ void PostProcessor::updatePostInputLevel (const juce::AudioBuffer<float>& buffer
 }
 
 // Whether the analysis channel is silent while Post has audio. Read
-// before playDifference or Before/After replace Post's output.
+// before playDifference or playBeforeAfter replace Post's output.
 void PostProcessor::updateChannelSilence (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
 {
     const scope::ChannelSilence::Levels post { loudestRawMeanSquare (buffer, in.numCh, in.numSmp),
@@ -780,10 +780,10 @@ void PostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const Ana
     // An offline render is the track from its first sample: no fade out of
     // the monitor into it.
     if (isNonRealtime()) { m_ba.reset(); return; }
-    const bool active = m_baOn.load() && ! (m_nullListen.load() && m_nullActive.load());
+    const bool active = m_baMonitor.load() && ! (m_nullListen.load() && m_nullActive.load());
     m_ba.process (buffer.getArrayOfWritePointers(), juce::jmin (buffer.getNumChannels(), scope::kMaxChannels),
                   m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), m_baReal.data(), m_baGateOk.data(),
-                  in.numSmp, active, m_baBefore.load(), m_baMatch.load(), m_listen.held());
+                  in.numSmp, active, m_baBypass.load(), m_baMatch.load(), m_listen.held());
 }
 
 void PostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -980,10 +980,9 @@ void PostProcessor::setStateInformation (const void* data, int size)
         // asking for it.
         setDriveFamilyOn (false);
         setLoudnessMatchOn ((bool) root.getProperty ("loudnessMatch", false));
-        // A comparison is never carried into a loaded project, which may have
-        // the match off: Before would play unmatched at once. Back to After.
-        setBeforeAfterOn (false);
-        setHearBefore (false);
+        // Bypass is never carried into a loaded project, which may have the
+        // match off: it would play unmatched at once.
+        setBypassOn (false);
     }
     // New tree, curves and generation together.
     m_uiState.load (root.getChildWithName ("UI"), [&] (int gen)

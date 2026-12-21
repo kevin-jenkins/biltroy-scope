@@ -313,31 +313,37 @@ public:
     bool isNullListening () const { return m_nullListen.load(); }
     static constexpr double kListenFadeMs = scope::ListenDifference::kFadeMs;   // Listen.h
 
-    // Before/after: while on, Post's output is the aligned Pre
-    // ("before": the plugin bypassed) or Post ("after"), switched click-free.
-    // With the loudness match on, the louder of the two is turned down by the
-    // difference in short-term loudness (3 s, K-weighted), so the comparison
-    // is of the sound, not the level. The match is measured all the time on
-    // real Pre and held through silence and tails; matched, Before stays
-    // silent until there is a match. A lag or channel change waits for Pre to
-    // fade out, as it does for the difference. Listening to the difference
-    // wins over this, and an offline render never plays it. The match on/off
-    // is saved with the project; on/off and the side are not, and a load
-    // turns the comparison off and goes back to After.
-    void  setBeforeAfterOn (bool b)    { m_baOn.store (b); }
-    bool  isBeforeAfterOn () const     { return m_baOn.load(); }
-    void  setHearBefore (bool b)       { m_baBefore.store (b); }
-    bool  isHearingBefore () const     { return m_baBefore.load(); }
+    // Bypass and Match (BeforeAfter.h). Bypass: Post's output is the aligned
+    // Pre, the audio before everything between the two Scopes, switched
+    // click-free. Match, with or without it: the louder of the two is turned
+    // down by the difference in short-term loudness (3 s, K-weighted), so you
+    // judge the sound, not the level. With Bypass off that turns Post down
+    // when it is the louder, and leaves it alone otherwise. The match is
+    // measured all the time on real Pre and held through silence and tails;
+    // matched, Bypass stays silent until there is a match, and Post plays at
+    // its own level. A lag or channel change waits for Pre to fade out, as it
+    // does for the difference. Listening to the difference wins over both, and
+    // an offline render never plays them. Match is saved with the project;
+    // Bypass is not, and a load turns it off.
+    //
+    // Neither changes the audio unless the monitor is on: Scope's window turns
+    // it on while it is open to show that they do, and off as it closes. So a
+    // project saved with Match on plays, and prints in real time, as it is
+    // until you open the window.
+    void  setMonitorOn (bool b)        { m_baMonitor.store (b); }
+    bool  isMonitorOn () const         { return m_baMonitor.load(); }
+    void  setBypassOn (bool b)         { m_baBypass.store (b); }
+    bool  isBypassOn () const          { return m_baBypass.load(); }
     void  setLoudnessMatchOn (bool b)  { m_baMatch.store (b); }
     bool  isLoudnessMatchOn () const   { return m_baMatch.load(); }
     // How much louder Post is than Pre, dB; false until both have been heard
     // for 3 s above BS.1770's absolute gate.
     bool  getLoudnessMatchDb (float& db) const { db = m_baReadout.load().validDb; return ! std::isnan (db); }
     // The match the gains use, Post minus Pre in dB: the valid one, or after
-    // a drop (the plugin's level changed) the last one, so After doesn't jump
+    // a drop (the plugin's level changed) the last one, so Post doesn't jump
     // while a new one is measured. False, with NaN, until a first match.
     // With the match on, the louder side is turned down by it (never up):
-    // db > 0 turns After down, db < 0 Before. In force and not valid: a drop.
+    // db > 0 turns Post down, db < 0 Bypass's Pre. In force and not valid: a drop.
     bool  getMatchInForceDb (float& db) const { db = m_baReadout.load().inForceDb; return ! std::isnan (db); }
     // Both at once, from one read, so a drop is never seen half-published.
     // Each NaN when there is none.
@@ -777,7 +783,7 @@ private:
     std::atomic<bool>                      m_nullListen { false };
     scope::BeforeAfter                       m_ba;             // audio thread
     std::array<uint8_t, kAnaBlock>         m_baReal {}, m_baGateOk {};
-    std::atomic<bool>                      m_baOn { false }, m_baBefore { false }, m_baMatch { false };   // Match starts off: it changes what the mix plays
+    std::atomic<bool>                      m_baMonitor { false }, m_baBypass { false }, m_baMatch { false };   // Match starts off: it changes what the mix plays
     struct BaReadout { float validDb, inForceDb; };   // NaN: none
     static constexpr BaReadout kNoMatch { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
     std::atomic<BaReadout>                 m_baReadout { kNoMatch };   // one atomic: the two never tear

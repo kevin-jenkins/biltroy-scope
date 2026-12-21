@@ -60,7 +60,7 @@ ScopeFrame::ScopeFrame (PostProcessor& p)
     addKnobs();
     addMeasure();
     addChannelChoice();
-    addBeforeAfter();
+    addBypassAndMatch();
     wireEdits();
     addAboutButton();
     addSnapshotAndCpu();
@@ -154,36 +154,28 @@ void ScopeFrame::addChannelChoice()
     addAndMakeVisible (m_channel);
 }
 
-// Before | After: hear everything between the two Scopes bypassed or
-// engaged, matched in loudness. Lit is the side you hear; neither lit, the comparison is off,
-// and clicking the lit side turns it off. Match is saved with the project.
-void ScopeFrame::addBeforeAfter()
+// Bypass: hear the audio before everything between the two Scopes, one plugin
+// or a whole chain. Match, on its own or with it: both at the same loudness.
+// Match is saved with the project, Bypass isn't. While this window is open to
+// show it, they may change what you hear; closed, the plugin plays as it is.
+void ScopeFrame::addBypassAndMatch()
 {
-    m_beforeBtn.setConnectedEdges (juce::Button::ConnectedOnRight);
-    m_afterBtn.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    // They span everything between the two Scopes: one plugin or a whole chain.
-    m_beforeBtn.setTooltip ("Hear the audio before everything between the two Scopes, as it enters the first: "
-                            "one plugin or a whole chain, bypassed. Click again to stop comparing.");
-    m_afterBtn.setTooltip ("Hear the audio after everything between the two Scopes, as it reaches this one; "
-                           "with Match on, turned down if it's the louder. Click again to stop comparing.");
-    m_matchBtn.setTooltip ("Turn the louder of Before and After down to the other's loudness, so you compare the sound, not the level");
-    m_beforeBtn.onClick = [this] { chooseSide (true); };
-    m_afterBtn.onClick  = [this] { chooseSide (false); };
-    m_matchBtn.onClick  = [this]
-    {
-        m_proc.setLoudnessMatchOn (! m_proc.isLoudnessMatchOn());
-        syncBeforeAfter();
-        repaint();   // the readout's brightness, the question line, the amber frame
-        projectEdited();   // saved with the project
-    };
-    for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn })
+    m_bypassBtn.setTooltip ("Hear the audio before everything between the two Scopes, one plugin or a whole chain, "
+                            "as if it were all bypassed. Click again for your normal output.");
+    m_matchBtn.setTooltip ("Match the loudness, so you judge the sound, not the level: your plugin is turned down to the level "
+                           "before it or, if it made the audio quieter, Bypass is turned down instead. "
+                           "Works while this window is open; never in an offline bounce.");
+    m_bypassBtn.onClick = [this] { toggleBypass(); };
+    m_matchBtn.onClick  = [this] { toggleMatch(); };
+    for (auto* b : { &m_bypassBtn, &m_matchBtn })
     {
         b->setLookAndFeel (&m_controlsLaf);
         b->setMouseClickGrabsKeyboardFocus (false);   // a click leaves Space and Enter to the host
         addAndMakeVisible (*b);
     }
     takeMatch();   // before the first paint, so it never shows a stale side
-    syncBeforeAfter();
+    syncBypassAndMatch();
+    m_proc.setMonitorOn (true);
 }
 
 void ScopeFrame::takeMatch()
@@ -367,10 +359,12 @@ ScopeFrame::~ScopeFrame()
     m_chooser.reset();   // a Save dialog still open closes first, while everything it might repaint is here
     m_content.onEdited = nullptr;
     stopTimer();
-    // Unseen, the monitor would go on changing what you hear with no amber
-    // to say so: it stops with the window, as the test signals do.
-    m_proc.setBeforeAfterOn (false);
-    for (auto* b : { &m_beforeBtn, &m_afterBtn, &m_matchBtn, &m_cpu.resetButton() }) b->setLookAndFeel (nullptr);
+    // Unseen, Bypass or Match would go on changing what you hear with no frame
+    // to say so: they stop with the window, as the test signals do. Match
+    // stays chosen, and plays again when the window opens.
+    m_proc.setMonitorOn (false);
+    m_proc.setBypassOn (false);
+    for (auto* b : { &m_bypassBtn, &m_matchBtn, &m_cpu.resetButton() }) b->setLookAndFeel (nullptr);
     for (auto& k : m_knobs) k.setLookAndFeel (nullptr);
     UserSettings::removeListener (this);
     m_updates->removeListener (this);
@@ -489,10 +483,7 @@ void ScopeFrame::chooseSnapshot (int itemId)
 void ScopeFrame::applyHostState()
 {
     const auto size = m_content.applyHostState();
-    // A load is a fresh session, as it is for the difference: the comparison
-    // stops, or a project with Match off would play Before at its own level.
-    m_proc.setBeforeAfterOn (false);
-    syncBeforeAfter();
+    syncBypassAndMatch();   // the project's Match, and Bypass off (setStateInformation)
     m_editPending = false;   // a drag's edit from before the load is gone with it
     syncChannelButtons();
     rebuildTestPanel();   // the EQ curve may have come back by level, with its own knobs
@@ -525,7 +516,7 @@ void ScopeFrame::timerCallback()
     m_content.tick();
     syncHeadline();   // a verdict waiting in the hold shows when it is due
     updateChannelEnable();
-    syncBeforeAfter();   // a project load may have changed Match
+    syncBypassAndMatch();   // a project load may have changed Match
     // The frame follows what plays within a tick, whatever started or
     // stopped it (a view's own button, the transport, a project load).
     const auto frameNow = frameKind();
@@ -679,7 +670,7 @@ void ScopeFrame::refreshTestPanel()
 
 bool ScopeFrame::replacingAudio() const   { return text::replacingAudio (monitor()); }
 text::Frame ScopeFrame::frameKind() const { return text::frameFor (monitor()); }
-bool ScopeFrame::beforeAfterHeard() const { return text::beforeAfterHeard (monitor()); }
+bool ScopeFrame::compareHeard() const     { return text::compareHeard (monitor()); }
 
 text::Match ScopeFrame::readMatch() const
 {
@@ -696,33 +687,32 @@ text::Monitor ScopeFrame::monitor() const
     m.nullListening  = m_proc.isNullListening();
     m.nullActive     = m_proc.isNullActive();
     m.nonRealtime    = m_proc.isNonRealtime();
-    m.bypassed       = hostBypassed && hostBypassed();
-    m.beforeAfterOn  = m_proc.isBeforeAfterOn();
-    m.hearingBefore  = m_proc.isHearingBefore();
+    m.hostBypassed   = hostBypassed && hostBypassed();
+    m.bypassOn       = m_proc.isBypassOn();
     m.matchOn        = m_proc.isLoudnessMatchOn();
     m.match          = match();
     m.louder         = m_louder;
     return m;
 }
 
-void ScopeFrame::chooseSide (bool before)
+void ScopeFrame::toggleBypass()
 {
-    if (m_proc.isBeforeAfterOn() && m_proc.isHearingBefore() == before)
-        m_proc.setBeforeAfterOn (false);
-    else
-    {
-        m_proc.setHearBefore (before);
-        m_proc.setBeforeAfterOn (true);
-    }
-    syncBeforeAfter();
+    m_proc.setBypassOn (! m_proc.isBypassOn());
+    syncBypassAndMatch();
     repaint();   // the question line and the frame, now
 }
 
-void ScopeFrame::syncBeforeAfter()
+void ScopeFrame::toggleMatch()
 {
-    const bool on = m_proc.isBeforeAfterOn(), before = m_proc.isHearingBefore();
-    m_beforeBtn.setToggleState (on && before, juce::dontSendNotification);
-    m_afterBtn.setToggleState (on && ! before, juce::dontSendNotification);
+    m_proc.setLoudnessMatchOn (! m_proc.isLoudnessMatchOn());
+    syncBypassAndMatch();
+    repaint();   // the readout's brightness, the question line, the frame
+    projectEdited();   // saved with the project
+}
+
+void ScopeFrame::syncBypassAndMatch()
+{
+    m_bypassBtn.setToggleState (m_proc.isBypassOn(), juce::dontSendNotification);
     m_matchBtn.setToggleState (m_proc.isLoudnessMatchOn(), juce::dontSendNotification);
     const auto m = match();
     const float db = m.validDb;
@@ -794,7 +784,7 @@ void ScopeFrame::paint (juce::Graphics& g)
 }
 
 // The monogram and "Scope", then the match beside its toggle: how much
-// louder After is, measured whether or not it is applied; dimmer while Match
+// louder your plugin is, measured whether or not it is applied; dimmer while Match
 // is off.
 void ScopeFrame::paintTitleBar (juce::Graphics& g)
 {
@@ -928,7 +918,7 @@ void ScopeFrame::paintDock (juce::Graphics& g)
 void ScopeFrame::paintOverChildren (juce::Graphics& g)
 {
     // The amber frame: a test signal or the difference is replacing the audio.
-    // The calmer Compare frame: before/after changes what you hear.
+    // The calmer Compare frame: Bypass or Match changes what you hear.
     // Over About too: what you hear is still changed while it shows.
     switch (frameKind())
     {
@@ -981,8 +971,7 @@ void ScopeFrame::resized()
     m_measureBtn.setBounds (L.measure);
 
     m_channel.setBounds (L.channels);
-    m_beforeBtn.setBounds (L.before);
-    m_afterBtn.setBounds (L.after);
+    m_bypassBtn.setBounds (L.bypass);
     m_matchBtn.setBounds (L.match);
 
     m_infoBtn->setBounds (L.about);
