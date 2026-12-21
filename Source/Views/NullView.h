@@ -38,7 +38,9 @@ public:
     // does. Empty for a deep null or while nothing is shown.
     juce::String listenNote() const;
     // What takes its place while the difference is heard: the same, with the
-    // null's depth, in Solo's amber beside the buttons. Empty otherwise.
+    // null's depth, in Solo's amber beside the buttons. Empty otherwise, and
+    // where what plays now is next to silence (the plugin just bypassed, Pre
+    // gone): the depth is an average of seconds and hasn't caught up.
     juce::String soloCue() const;
 
     // From the editor's LagTracker, every tick. Listen can only be pressed
@@ -96,6 +98,7 @@ private:
     PostProcessor& m_proc;
     scope::NullEngine::Result   m_res;
     scope::NullVerdict m_verdict;   // the headline's edges, with hysteresis, from m_res
+    float m_playedDb = scope::PlayedLevel::kNoneDb;   // the difference played now, against Post
     int m_verdictFrames = 0;        // m_res.frames it was last judged on
     scope::NullEngine::Depth    m_shownDepth = scope::NullEngine::Depth::Deep;   // the note's case, settled
     bool                      m_depthShown = false;                         // m_shownDepth is from a reading shown

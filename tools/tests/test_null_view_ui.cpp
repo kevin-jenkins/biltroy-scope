@@ -345,6 +345,10 @@ TEST_CASE ("Null tab: soloing a shallow null says so beside Solo, and stops sayi
     CHECK (v.soloCue().startsWith ("The difference holds most of the song"));
     CHECK (noteIsAmber (v));
 
+    // Past the whole average, where the reason may become the moving level: still said.
+    playThrough (p, *e, saturator, 4);
+    CHECK (v.soloCue().startsWith ("The difference holds most of the song"));
+
     // An offline render plays the track, so nothing is soloed.
     p.setNonRealtime (true);
     e->tickForTest();
@@ -359,6 +363,17 @@ TEST_CASE ("Null tab: soloing a shallow null says so beside Solo, and stops sayi
     e->tickForTest();
     CHECK (v.soloCue().isEmpty());
     CHECK (v.listenNote().isNotEmpty());
+    CHECK_FALSE (noteIsAmber (v));
+
+    // The plugin bypassed while soloing: what plays is silence, so the row
+    // stops saying otherwise long before the null's average has caught up.
+    e->setNullListenForTest (true);
+    playThrough (p, *e, saturator, 1);
+    REQUIRE (v.soloCue().isNotEmpty());
+    playThrough (p, *e, [] (float x) { return x; }, 3);
+    REQUIRE (solo.isAmber());
+    CHECK (v.listenNote().isNotEmpty());
+    CHECK (v.soloCue().isEmpty());
     CHECK_FALSE (noteIsAmber (v));
 
     // Soloing a chain that nulls: nothing to explain.

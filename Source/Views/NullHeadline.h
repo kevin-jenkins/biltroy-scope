@@ -150,6 +150,10 @@ inline juce::String nullListenNote (NullEngine::Depth d)
     return {};
 }
 
+// Solo is playing next to nothing under this, whatever the null's average
+// still says: well past the shallow edge, so a null near it doesn't flicker.
+static constexpr float kSoloQuietDb = (float) -NullEngine::kShallowNullDb - 10.0f;
+
 // The same while the difference plays: said in terms of what is heard, so a
 // Solo that sounds like the whole song reads as a shallow null, not as a
 // switch that did nothing. Ends with the depth, next to the buttons.

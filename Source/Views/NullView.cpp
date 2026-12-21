@@ -41,6 +41,7 @@ void NullView::update()
 {
     const auto noteWas = listenNote();
     m_proc.getNull (m_res);
+    m_playedDb = m_proc.nullPlayedDb();
     settleDepth();
     if (m_res.frames < m_verdictFrames) m_verdict = {};   // a new session: no verdict carried over
     m_verdictFrames = m_res.frames;
@@ -56,7 +57,8 @@ juce::String NullView::listenNote() const
 
 juce::String NullView::soloCue() const
 {
-    return showing() && m_listenBtn.isAmber() ? scope::nullSoloCue (m_shownDepth, m_res.nullDepthDb) : juce::String();
+    const bool heard = m_listenBtn.isAmber() && m_playedDb > scope::kSoloQuietDb;
+    return showing() && heard ? scope::nullSoloCue (m_shownDepth, m_res.nullDepthDb) : juce::String();
 }
 
 juce::Rectangle<int> NullView::noteArea() const
@@ -179,11 +181,10 @@ void NullView::drawFrame (juce::Graphics& g, const Mapping& m) const
 // the buttons and in Solo's amber.
 void NullView::drawNote (juce::Graphics& g) const
 {
-    const auto cue = soloCue();
-    const bool soloing = cue.isNotEmpty();
+    const bool soloing = m_listenBtn.isAmber();
     g.setFont (m_style.messageFont);
     g.setColour (soloing ? scope::theme::colour (biltroy::theme::colour::accent::warning) : m_style.legendText);
-    g.drawFittedText (soloing ? cue : listenNote(), noteArea(),
+    g.drawFittedText (soloing ? soloCue() : listenNote(), noteArea(),
                       soloing ? juce::Justification::centredRight : juce::Justification::centredLeft, 2);
 }
 
