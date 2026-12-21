@@ -78,19 +78,20 @@ enum class CycleMatch { Same, Different, Unknown };
 // Different when every one they share disagrees. Unknown when they share
 // none, or one agrees and the other doesn't (a host time that changes per
 // call, a timeline shifted a block or more): never a guess either way.
-// One exception, `shiftedTimelines`: a host known to hand a later insert the
+// One exception, `maxShift` over 0: a host known to hand a later insert the
 // time of the audio it receives, behind the earlier's by the latency between
-// them and never ahead (Cubase). There, while playing, the later insert (`b`)
-// level with the earlier (`a`) or behind it is Same, whatever the host's
-// time says, since that may be read at each call. The wrong way round, `b`
-// would be meeting the last cycle's `a`, and be ahead of it by a block and
-// the latency: never Same. (A loop's wrap can put one such block behind;
-// the meter needs far more than one.)
-inline CycleMatch matchCycles (const Cycle& a, const Cycle& b, bool shiftedTimelines = false) noexcept
+// them and never ahead (Cubase). There the later insert (`b`) level with the
+// earlier (`a`), or behind it by less than `maxShift` samples, is Same,
+// whatever the host's time says, since that may be read at each call. The
+// wrong way round, `b` meets the last cycle's `a` and is ahead of it by a
+// block and the latency, as long as its timeline moves forward: the caller
+// passes 0 where it didn't. Further behind isn't told: after a loop's wrap,
+// `a` can still be giving the loop's end.
+inline CycleMatch matchCycles (const Cycle& a, const Cycle& b, uint64_t maxShift = 0) noexcept
 {
     const bool byTime = a.hostTimeNs != 0 && b.hostTimeNs != 0;
     const bool byPos  = a.position   != 0 && b.position   != 0;
-    if (shiftedTimelines && byPos && b.position <= a.position) return CycleMatch::Same;
+    if (byPos && b.position <= a.position && a.position - b.position < maxShift) return CycleMatch::Same;
     if (! byTime && ! byPos) return CycleMatch::Unknown;
     const bool timeAgrees = ! byTime || a.hostTimeNs == b.hostTimeNs;
     const bool posAgrees  = ! byPos  || a.position   == b.position;
@@ -156,7 +157,8 @@ inline constexpr double kMaxShare = 4.0;
 inline bool usableRate (double rate) noexcept { return std::isfinite (rate) && rate > 0.0; }
 
 // One Post block. `lastCount`: Pre's count at Post's previous block (0: none).
-// `shiftedTimelines`: the host shifts later inserts back (Cubase).
+// `shiftedTimelines`: the host shifts later inserts back (Cubase), and Post's
+// timeline has moved forward since its last block.
 inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& post, bool shiftedTimelines = false)
 {
     if (pre.count == 0 || pre.count == lastCount
@@ -170,7 +172,7 @@ inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& 
     // The witnesses only rule out a Post called before Pre, reading the last
     // cycle's end; Post's audio arriving later rules that out by itself.
     if (! post.orderFromAudio)
-        switch (matchCycles (pre.cycle, post.cycle, shiftedTimelines))
+        switch (matchCycles (pre.cycle, post.cycle, shiftedTimelines ? (uint64_t) post.numSamples : 0u))
         {
             case CycleMatch::Different: return { Verdict::NotBackToBack };          // another host cycle
             case CycleMatch::Unknown:   return { Verdict::Unconfirmed };            // never a guess

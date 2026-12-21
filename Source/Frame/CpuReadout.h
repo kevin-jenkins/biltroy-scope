@@ -58,7 +58,8 @@ inline const CpuReason* cpuReasonFor (scope::cpu::Meter::State state) noexcept
         "The two Scopes are on different tracks. Put both on one track, with your plugin between them." };
     static constexpr CpuReason timing { "timing unclear",
         "Your host's timing doesn't show that both Scopes ran in the same buffer. If playback is stopped, press Play. "
-        "If it's playing, check that the Scope before your plugin is set to Pre and the one after it to Post." };
+        "If it's playing, check that the Scope before your plugin is set to Pre and the one after it to Post. "
+        "A plugin that takes many times longer than the buffer reads this way too." };
     switch (state)
     {
         case State::Parallel:    return &parallel;
@@ -90,7 +91,7 @@ namespace cpuWords
                "The big number is the typical share, the median of the recent buffers (the last "
              + juce::String (Meter::kWindow) + " once that many have run since Reset). The bar is full at the whole "
                "buffer, and its mark is where " + worstPercent() + "% of those buffers finished under. Highest is the "
-               "longest since Reset; a buffer that takes over " + juce::String (juce::roundToInt (scope::cpu::kMaxShare))
+               "longest since Reset, or since your host last couldn't be measured; a buffer that takes over " + juce::String (juce::roundToInt (scope::cpu::kMaxShare))
              + " times its time counts as a break in the chain, not a reading.";
     }
 }

@@ -33,6 +33,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <utility>
 
 namespace scope::cpu
 {
@@ -72,7 +73,8 @@ public:
     void onPostBlock (const PreEnd& pre, const PostStart& post) noexcept
     {
         applyReset();
-        const auto j = judge (pre, m_lastCount, withPerCycleTime (post), m_shiftedTimelines.load (std::memory_order_relaxed));
+        const bool shifted = m_shiftedTimelines.load (std::memory_order_relaxed) && movedForward (post.cycle.position);
+        const auto j = judge (pre, m_lastCount, withPerCycleTime (post), shifted);
         if (pre.count != 0) m_lastCount = pre.count;
         if (j.verdict == Verdict::Nothing || j.verdict == Verdict::First) return;
         remember (j.verdict);
@@ -166,6 +168,15 @@ private:
         return post;
     }
 
+    // Whether Post's timeline moved forward since its last block. Not where
+    // it wrapped or was moved back, nor before the start of the project, where
+    // every position reads 0: the wrong way round looks like one cycle there.
+    bool movedForward (uint64_t position) noexcept
+    {
+        const uint64_t last = std::exchange (m_lastPostPosition, position);
+        return last != 0 && position > last;
+    }
+
     void dropMeasured() noexcept
     {
         m_written.store (0, std::memory_order_relaxed);
@@ -217,6 +228,7 @@ private:
     // Audio thread only.
     uint32_t m_lastCount = 0;
     uint64_t m_lastPostTime = 0;
+    uint64_t m_lastPostPosition = 0;
     std::array<uint64_t, kKinds> m_bits {};
     int      m_bitCount  = 0;
 

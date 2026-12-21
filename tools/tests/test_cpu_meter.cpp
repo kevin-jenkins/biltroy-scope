@@ -428,23 +428,27 @@ TEST_CASE ("CPU meter: blocks measured while the order can't be confirmed never 
     CHECK (r.peak  == doctest::Approx (0.1));
     CHECK (r.worst == doctest::Approx (0.1));
 }
-TEST_CASE ("CPU timing: in a host that shifts later inserts back, Post's timeline level with Pre's or behind is one cycle")
+TEST_CASE ("CPU timing: in a host that shifts later inserts back, Post's timeline level with Pre's or behind by less than a block is one cycle")
 {
     // A host that hands a later insert the time of the audio it receives
     // (Cubase). The host's time may be the cycle's, read at each call, or
-    // not given: the timeline alone pairs them, at any latency.
+    // not given: the timeline alone pairs them.
     for (uint64_t postTime : { 900, 901, 0 })
     {
         CAPTURE (postTime);
-        for (uint64_t behind : { 0, 67, kBlk - 1, kBlk, 10031 })
-            CHECK (matchCycles ({ 900, 48001 }, { postTime, 48001 - behind }, true) == CycleMatch::Same);
+        for (uint64_t behind : { 0, 67, kBlk - 1 })
+            CHECK (matchCycles ({ 900, 48001 }, { postTime, 48001 - behind }, kBlk) == CycleMatch::Same);
+        // A block or more behind isn't told: after a loop's wrap, the wrong
+        // way round looks so too.
+        for (uint64_t behind : { kBlk, 10031 })
+            CHECK (matchCycles ({ 900, 48001 }, { postTime, 48001 - behind }, kBlk) != CycleMatch::Same);
         // Ahead: the roles the wrong way round, never one cycle.
         for (uint64_t ahead : { 1, 67, kBlk, kBlk + 67 })
-            CHECK (matchCycles ({ 900, 48001 }, { postTime, 48001 + ahead }, true) != CycleMatch::Same);
+            CHECK (matchCycles ({ 900, 48001 }, { postTime, 48001 + ahead }, kBlk) != CycleMatch::Same);
     }
     // Stopped, there is no timeline: only the host's time can tell.
-    CHECK (matchCycles ({ 900, 0 }, { 901, 0 }, true) == CycleMatch::Different);
-    CHECK (matchCycles ({ 900, 0 }, { 900, 0 }, true) == CycleMatch::Same);
+    CHECK (matchCycles ({ 900, 0 }, { 901, 0 }, kBlk) == CycleMatch::Different);
+    CHECK (matchCycles ({ 900, 0 }, { 900, 0 }, kBlk) == CycleMatch::Same);
 
     // judge() pairs so only in a host known to shift later inserts back.
     CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 901, 48001 - 67 }), true).verdict == Verdict::Measured);

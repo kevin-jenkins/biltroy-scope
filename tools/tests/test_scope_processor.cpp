@@ -793,6 +793,7 @@ struct CubaseChain
     uint64_t ns = 7'000'000'000ull;
     bool shiftedHost = true;   // the Scopes know the host shifts later inserts back
     bool playing = true;
+    std::function<int64_t (int64_t, int64_t)> timeline = [] (int64_t p, int64_t s) { return p + s; };   // an insert's timeline at `p`, shifted by `s`
     std::function<uint64_t (uint64_t, bool)> hostTime = [] (uint64_t t, bool) { return t; };   // the cycle's time, whether the second insert asks
     std::function<bool (int64_t)> movedThread = [] (int64_t) { return false; };                 // the first runs on another thread in this cycle
 
@@ -808,7 +809,7 @@ struct CubaseChain
             {
                 juce::AudioPlayHead::PositionInfo info;
                 info.setIsPlaying (playing);
-                info.setTimeInSamples (pos + (p == second ? shift : 0));
+                info.setTimeInSamples (juce::jmax ((int64_t) 0, timeline (pos, p == second ? shift : 0)));   // held at 0, as JUCE does
                 info.setHostTimeNs (hostTime (ns, p == second));
                 clock.thread = { 1, p == first && movedThread (k) ? 11u : 10u };
                 p->setCpuClockForTest (clock);
@@ -869,10 +870,10 @@ const std::vector<std::pair<std::string, std::function<uint64_t (uint64_t, bool)
 }
 } // namespace
 
-TEST_CASE ("Scope: in Cubase, Plugin CPU measures whatever the host's time does, at any latency, with nothing in the audio to go by")
+TEST_CASE ("Scope: in Cubase, Plugin CPU measures whatever the host's time does, with less than a block of latency and nothing in the audio to go by")
 {
     for (const auto& [name, time] : hostTimes())
-        for (int64_t shift : { 0, -67, -512, -3344 })
+        for (int64_t shift : { 0, -67, -511 })
         {
             CAPTURE (name); CAPTURE (shift);
             Shared sh;
@@ -906,6 +907,51 @@ TEST_CASE ("Scope: in Cubase, roles set the wrong way round never measure, whate
             CHECK (postReading (*post).state == scope::cpu::Meter::State::Unconfirmed);
             CHECK (postReading (*post).blocks == 0);
         }
+}
+
+TEST_CASE ("Scope: in Cubase, roles set the wrong way round never measure where the timeline stands, wraps or runs back")
+{
+    struct Line { std::string name; int64_t shift; std::function<int64_t (int64_t, int64_t)> at; };
+    const std::vector<Line> lines {
+        { "before the start of the project: every position 0", -67, [] (int64_t, int64_t) { return (int64_t) -48000; } },
+        { "a 4 s loop, the later insert following the audio through its wrap", -72000,
+          [] (int64_t p, int64_t s) { return 48000 + (p + s + 192000) % 192000; } },
+        { "a 4 s loop, the later insert behind by the latency throughout", -67,
+          [] (int64_t p, int64_t s) { return 48000 + p % 192000 + s; } },
+        { "running back", -67, [] (int64_t p, int64_t s) { return 9'000'000 - p + s; } } };
+    for (const auto& line : lines)
+        for (const auto& [name, time] : hostTimes())
+        {
+            CAPTURE (line.name); CAPTURE (name);
+            Shared sh;
+            auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+            CubaseChain c;
+            c.first = post.get(); c.second = pre.get();
+            c.shift = line.shift; c.timeline = line.at; c.hostTime = time;
+            c.sizes = { 512 };
+            for (int k = 0; k < 50; ++k)
+            {
+                c.run (20);
+                CHECK (postReading (*post).state != scope::cpu::Meter::State::Measuring);
+            }
+        }
+}
+
+TEST_CASE ("Scope: in Cubase, a loop's wrap doesn't stop the reading")
+{
+    Shared sh;
+    auto pre = scopeAs (sh, Setting::Pre), post = scopeAs (sh, Setting::Post);
+    CubaseChain c;
+    c.first = pre.get(); c.second = post.get();
+    c.hostTime = hostTimes()[1].second;
+    c.timeline = [] (int64_t p, int64_t s) { return 48000 + p % 48000 + s; };   // a 1 s loop
+    c.run (100);
+    for (int k = 0; k < 40; ++k)
+    {
+        c.run (10);
+        CHECK (postReading (*post).state == scope::cpu::Meter::State::Measuring);
+    }
+    CHECK (postReading (*post).blocks > 450);   // all but the first and one at each wrap
 }
 
 TEST_CASE ("Scope: in Cubase, one block on another thread doesn't stop a long clean reading, and a chain that keeps moving isn't read")
