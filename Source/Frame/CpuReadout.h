@@ -59,6 +59,7 @@ inline const CpuReason* cpuReasonFor (scope::cpu::Meter::State state) noexcept
     static constexpr CpuReason timing { "timing unclear",
         "Your host's timing doesn't show that both Scopes ran in the same buffer. If playback is stopped, press Play. "
         "If it's playing, check that the Scope before your plugin is set to Pre and the one after it to Post. "
+        "With a plugin that delays the audio by more than a buffer, some hosts need a few seconds of changing audio first. "
         "A plugin that takes many times longer than the buffer reads this way too." };
     switch (state)
     {

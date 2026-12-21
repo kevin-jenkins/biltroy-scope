@@ -86,7 +86,8 @@ enum class CycleMatch { Same, Different, Unknown };
 // wrong way round, `b` meets the last cycle's `a` and is ahead of it by a
 // block and the latency, as long as its timeline moves forward: the caller
 // passes 0 where it didn't. Further behind isn't told: after a loop's wrap,
-// `a` can still be giving the loop's end.
+// `a` can still be giving the loop's end. (Limit: roles set the wrong way
+// round, with a latency within a block or two of the loop's own length.)
 inline CycleMatch matchCycles (const Cycle& a, const Cycle& b, uint64_t maxShift = 0) noexcept
 {
     const bool byTime = a.hostTimeNs != 0 && b.hostTimeNs != 0;

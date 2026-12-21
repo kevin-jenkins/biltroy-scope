@@ -810,7 +810,7 @@ struct CubaseChain
                 juce::AudioPlayHead::PositionInfo info;
                 info.setIsPlaying (playing);
                 info.setTimeInSamples (juce::jmax ((int64_t) 0, timeline (pos, p == second ? shift : 0)));   // held at 0, as JUCE does
-                info.setHostTimeNs (hostTime (ns, p == second));
+                if (const auto t = hostTime (ns, p == second); t != 0) info.setHostTimeNs (t);
                 clock.thread = { 1, p == first && movedThread (k) ? 11u : 10u };
                 p->setCpuClockForTest (clock);
                 p->setShiftedTimelinesForTest (shiftedHost);
@@ -858,14 +858,15 @@ namespace
 {
 // The host's time as each insert may be given it: one for the cycle, one read
 // at each call (the plugin's run apart), and that read in whole milliseconds,
-// which agrees in some cycles and not in others.
+// which agrees in some cycles and not in others; or none at all.
 constexpr uint64_t kPluginNs = 300'000;
 const std::vector<std::pair<std::string, std::function<uint64_t (uint64_t, bool)>>>& hostTimes()
 {
     static const std::vector<std::pair<std::string, std::function<uint64_t (uint64_t, bool)>>> kinds {
         { "one per cycle",  [] (uint64_t t, bool)       { return t; } },
         { "one per call",   [] (uint64_t t, bool later) { return t + (later ? kPluginNs : 0u); } },
-        { "whole ms, per call", [] (uint64_t t, bool later) { return (t + (later ? kPluginNs : 0u)) / 1'000'000u * 1'000'000u; } } };
+        { "whole ms, per call", [] (uint64_t t, bool later) { return (t + (later ? kPluginNs : 0u)) / 1'000'000u * 1'000'000u; } },
+        { "none", [] (uint64_t, bool) { return (uint64_t) 0; } } };
     return kinds;
 }
 } // namespace

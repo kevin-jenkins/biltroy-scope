@@ -33,7 +33,6 @@
 #include <array>
 #include <atomic>
 #include <cmath>
-#include <utility>
 
 namespace scope::cpu
 {
@@ -73,8 +72,11 @@ public:
     void onPostBlock (const PreEnd& pre, const PostStart& post) noexcept
     {
         applyReset();
-        const bool shifted = m_shiftedTimelines.load (std::memory_order_relaxed) && movedForward (post.cycle.position);
-        const auto j = judge (pre, m_lastCount, withPerCycleTime (post), shifted);
+        // Not where Post's timeline wrapped or runs back: the wrong way round
+        // looks like one cycle there.
+        const bool shifted = m_shiftedTimelines.load (std::memory_order_relaxed)
+                          && m_lastPostPosition != 0 && post.cycle.position > m_lastPostPosition;
+        const auto j = judge (pre, m_lastCount, withMovingWitnesses (post), shifted);
         if (pre.count != 0) m_lastCount = pre.count;
         if (j.verdict == Verdict::Nothing || j.verdict == Verdict::First) return;
         remember (j.verdict);
@@ -158,23 +160,17 @@ private:
         m_resetDone.store (asked, std::memory_order_release);
     }
 
-    // A host time that hasn't changed since Post's last block isn't the
-    // cycle's: a frozen or coarse clock. Post's block goes without it.
-    PostStart withPerCycleTime (PostStart post) noexcept
+    // A witness that hasn't changed since Post's last block isn't the
+    // cycle's: a frozen or coarse clock, or the timeline before the start of
+    // the project, where every position reads 0. Post's block goes without it.
+    PostStart withMovingWitnesses (PostStart post) noexcept
     {
-        const uint64_t t = post.cycle.hostTimeNs;
-        if (t != 0 && t == m_lastPostTime) post.cycle.hostTimeNs = 0;
+        const uint64_t t = post.cycle.hostTimeNs, position = post.cycle.position;
+        if (t == m_lastPostTime) post.cycle.hostTimeNs = 0;
+        if (position == m_lastPostPosition) post.cycle.position = 0;
         m_lastPostTime = t;
+        m_lastPostPosition = position;
         return post;
-    }
-
-    // Whether Post's timeline moved forward since its last block. Not where
-    // it wrapped or was moved back, nor before the start of the project, where
-    // every position reads 0: the wrong way round looks like one cycle there.
-    bool movedForward (uint64_t position) noexcept
-    {
-        const uint64_t last = std::exchange (m_lastPostPosition, position);
-        return last != 0 && position > last;
     }
 
     void dropMeasured() noexcept
