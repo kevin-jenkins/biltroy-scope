@@ -744,6 +744,17 @@ void PostProcessor::playDifference (juce::AudioBuffer<float>& buffer, const AnaB
                    m_anaReal.data(), m_anaGateOk.data(), listen, m_nullLive, sr);
 }
 
+// A test signal is playing, or has just stopped and may still be on its way
+// through the plugin: not the music the match is made on.
+bool PostProcessor::testSignalAbout (int numSmp)
+{
+    if (m_signalAsked.load())
+        m_baSignalLeft = (juce::int64) (kSignalTailS * scope::rateOrFallback (getSampleRate()));
+    else
+        m_baSignalLeft = juce::jmax ((juce::int64) 0, m_baSignalLeft - numSmp);
+    return m_baSignalLeft > 0;
+}
+
 // The loudness of Post's own output (before any listening) and of the
 // aligned Pre, on real Pre only.
 void PostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, const AnaBlock& in)
@@ -769,7 +780,8 @@ void PostProcessor::measureBeforeAfter (const juce::AudioBuffer<float>& buffer, 
     const bool allReal = alignedRealFlags (n, in.alignLag, m_baReal.data(), m_baGateOk.data());
     const float* postL = buffer.getReadPointer (0);
     const float* postR = outCh > 1 ? buffer.getReadPointer (1) : postL;
-    m_ba.measure (postL, postR, m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), n, allReal, outCh == 1);
+    if (! testSignalAbout (n))
+        m_ba.measure (postL, postR, m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), n, allReal, outCh == 1);
     const float none = std::numeric_limits<float>::quiet_NaN();
     m_baReadout.store ({ m_ba.matchValid()   ? m_ba.matchDb() : none,
                          m_ba.matchInForce() ? m_ba.matchDb() : none });
@@ -780,10 +792,12 @@ void PostProcessor::playBeforeAfter (juce::AudioBuffer<float>& buffer, const Ana
     // An offline render is the track from its first sample: no fade out of
     // the monitor into it.
     if (isNonRealtime()) { m_ba.reset(); return; }
+    // Match needs a Pre to match to: with none sending, Post glides back to
+    // its own level, and Bypass is silent (its Pre is stale).
     const bool active = m_baMonitor.load() && ! (m_nullListen.load() && m_nullActive.load());
     m_ba.process (buffer.getArrayOfWritePointers(), juce::jmin (buffer.getNumChannels(), scope::kMaxChannels),
                   m_anaPreAlignedL.data(), m_anaPreAlignedR.data(), m_baReal.data(), m_baGateOk.data(),
-                  in.numSmp, active, m_baBypass.load(), m_baMatch.load(), m_listen.held());
+                  in.numSmp, active, m_baBypass.load(), m_baMatch.load() && isPreActive(), m_listen.held());
 }
 
 void PostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -979,7 +993,8 @@ void PostProcessor::setStateInformation (const void* data, int size)
         // whatever an older build saved, so no sweep starts with no view
         // asking for it.
         setDriveFamilyOn (false);
-        setLoudnessMatchOn ((bool) root.getProperty ("loudnessMatch", false));
+        setLoudnessMatchOn ((int) root.getProperty ("version", 0) >= kStandaloneMatchVersion
+                            && (bool) root.getProperty ("loudnessMatch", false));
         // Bypass is never carried into a loaded project, which may have the
         // match off: it would play unmatched at once.
         setBypassOn (false);

@@ -369,6 +369,46 @@ TEST_CASE ("Before/after: listening to the difference wins")
     for (size_t i = 0; i < out.size() - 512; ++i) REQUIRE (out[i] == want[i]);
 }
 
+TEST_CASE ("Before/after: with the first Scope gone, Match lets Post back to its own level, with no jump")
+{
+    const size_t n = 48000 * 6;
+    const auto x = sine (n, 100.0, 0.25f), y = scaled (x, 2.0f);
+    auto p = monitoringProcessor();
+    p->setTestPreAbsent (true);   // no real Pre on this machine either
+    p->setMonitorOn (true);
+    const size_t goneAt = blockAt (4);
+    const auto out = run (*p, x, y, [&] (size_t s) { p->setTestPreActive (s < goneAt); });
+    REQUIRE (maxAbs (out, goneAt - 4800, goneAt) == doctest::Approx (0.25f).epsilon (0.01));
+    CHECK (maxAbs (out, goneAt + kSettle, n - 512) == doctest::Approx (0.5f).epsilon (0.01));
+    CHECK (maxStep (out, goneAt - 512, n - 512) < 1.1f * maxStep (y, 0, n));
+}
+
+TEST_CASE ("Before/after: a test signal is not measured: the music's match holds through it and after it")
+{
+    // The music 6 dB louder through the plugin; the test tone, 12 dB hotter, untouched by it.
+    const size_t toneAt = blockAt (4), toneEnd = blockAt (8);
+    auto x = programme (48000 * 9, 33), y = scaled (x, 2.0f);
+    const auto tone = sine (x.size(), 1000.0, 0.5f);
+    const size_t tail = blockAt (8.2);   // Pre hears of the stop a little late
+    for (size_t i = toneAt; i < tail; ++i) x[i] = y[i] = tone[i];
+    auto play = [&] (scope::CmdBlock on)
+    {
+        auto p = monitoringProcessor();
+        p->setMonitorOn (true);
+        run (*p, x, y, [&] (size_t s)
+        {
+            if (s == toneAt)  p->postCommand (on);
+            if (s == toneEnd) p->postCommand ({});
+            float db = 0.0f;
+            if (s >= toneAt) { REQUIRE (p->getLoudnessMatchDb (db)); REQUIRE (std::abs (db - 6.02f) < 0.1f); }
+        });
+    };
+    scope::CmdBlock c;
+    SUBCASE ("the tone")  { c.testToneActive = 1; play (c); }
+    SUBCASE ("the noise") { c.measureActive = 1; play (c); }
+    SUBCASE ("the ramp, step and sweeps") { c.dynMeasureMode = scope::StimLevelRamp; play (c); }
+}
+
 TEST_CASE ("Before/after: the difference plays at its own level under Match, with the plugin the louder")
 {
     const auto x = programme (48000 * 5, 31), y = scaled (trebleBoost (x, 1.0f), 2.0f);
@@ -508,6 +548,14 @@ TEST_CASE ("Before/after: the match on/off is saved; a project without it loads 
     juce::AudioProcessor::copyXmlToBinary (*xml, old);
     auto r = monitoringProcessor();
     r->setLoudnessMatchOn (true);
+    r->setStateInformation (old.getData(), (int) old.getSize());
+    CHECK_FALSE (r->isLoudnessMatchOn());
+
+    // Saved on by a Scope whose Match did nothing until you compared (2.0.0
+    // and 2.0.1 had it on by default): off, so the mix isn't turned down.
+    xml->setAttribute ("version", 2);
+    xml->setAttribute ("loudnessMatch", 1);
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
     r->setStateInformation (old.getData(), (int) old.getSize());
     CHECK_FALSE (r->isLoudnessMatchOn());
 

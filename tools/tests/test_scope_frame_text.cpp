@@ -190,7 +190,7 @@ TEST_CASE ("Scope frame text: the question line")
     {
         const juce::String tab = "LISTEN" + dot + "How hard it compresses";
         const auto t = headline (facts (compare (false, 2.04f, 2.04f)));
-        CHECK (t.question == bullet() + "Match on: playing 2.0 dB quieter than your plugin" + dot + "as loud as Bypass");
+        CHECK (t.question == bullet() + "Match on: playing 2.0 dB quieter than your plugin");
         CHECK (t.compare);
         CHECK_FALSE (t.warn);
         CHECK (question (compare (false, kNone, 2.0f)) == bullet() + "Match on: playing 2.0 dB quieter than your plugin" + dot
@@ -198,6 +198,10 @@ TEST_CASE ("Scope frame text: the question line")
         CHECK (question (compare (false, -2.0f, -2.0f)) == tab);   // the plugin the quieter: Bypass is turned down instead
         CHECK (question (compare (false, 0.04f, 0.04f)) == tab);
         CHECK (question (compare (false, kNone, kNone)) == tab);
+        auto noPre = compare (false, 2.0f, 2.0f);   // nothing to match to: the engine lets go
+        noPre.preActive = false;
+        CHECK (question (noPre) == tab);
+        CHECK (frameFor (noPre) == Frame::none);
         auto off = compare (false, 2.0f, 2.0f);
         off.matchOn = false;
         CHECK (question (off) == tab);

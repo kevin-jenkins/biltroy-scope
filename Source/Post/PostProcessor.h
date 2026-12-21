@@ -137,7 +137,11 @@ public:
     // not start replacing audio by itself.
     // Version 2 adds the reference curves; a version-1 state loads
     // with none, and lets each tab bring its one old frozen curve in.
-    static constexpr int         kStateVersion = 2;
+    // Version 3: loudnessMatch means Match on its own. Before, it did nothing
+    // until you compared, and Scope 2.0.0 and 2.0.1 saved it on by default, so
+    // an older state loads with Match off: it mustn't turn a mix down unasked.
+    static constexpr int         kStateVersion = 3;
+    static constexpr int         kStandaloneMatchVersion = 3;
     static constexpr const char* kStateTag     = "PlugNspectrPostState";
     void getStateInformation (juce::MemoryBlock&)    override;
     void setStateInformation (const void*, int)      override;
@@ -321,7 +325,9 @@ public:
     // when it is the louder, and leaves it alone otherwise. The match is
     // measured all the time on real Pre and held through silence and tails;
     // matched, Bypass stays silent until there is a match, and Post plays at
-    // its own level. A lag or channel change waits for Pre to fade out, as it
+    // its own level. A test signal is never measured: the music's match is
+    // held through it. With no Pre sending, Match stops: there is nothing to
+    // match to. A lag or channel change waits for Pre to fade out, as it
     // does for the difference. Listening to the difference wins over both, and
     // an offline render never plays them. Match is saved with the project;
     // Bypass is not, and a load turns it off.
@@ -616,6 +622,7 @@ public:
         if (c.dynMeasureMode == scope::StimLevelStep) setStep (c);
         c.stimulusId = m_asked.stimulusId();
         m_lastCommand = c;
+        m_signalAsked.store (c.testToneActive != 0 || c.measureActive != 0 || c.dynMeasureMode != scope::StimOff);
         m_ipc.writeCommand (c);
     }
     // The ramp asked for (the command's ramp fields). New settings empty the
@@ -786,6 +793,10 @@ private:
     std::atomic<bool>                      m_baMonitor { false }, m_baBypass { false }, m_baMatch { false };   // Match starts off: it changes what the mix plays
     struct BaReadout { float validDb, inForceDb; };   // NaN: none
     static constexpr BaReadout kNoMatch { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::quiet_NaN() };
+    std::atomic<bool>                      m_signalAsked { false };   // Post has asked Pre for a test signal
+    static constexpr double                kSignalTailS = 0.5;       // it is still on its way out this long after
+    juce::int64                            m_baSignalLeft = 0;        // audio thread: samples until the match measures again
+    bool testSignalAbout (int numSmp);
     std::atomic<BaReadout>                 m_baReadout { kNoMatch };   // one atomic: the two never tear
     static_assert (std::atomic<BaReadout>::is_always_lock_free);
     scope::ListenDifference                  m_listen;                  // audio thread (Listen.h)

@@ -164,6 +164,7 @@ void ScopeFrame::addBypassAndMatch()
                             "as if it were all bypassed. Click again for your normal output.");
     m_matchBtn.setTooltip ("Match the loudness, so you judge the sound, not the level: your plugin is turned down to the level "
                            "before it or, if it made the audio quieter, Bypass is turned down instead. "
+                           "It follows the last 3 seconds, so compare with Bypass here, not the plugin's own. "
                            "Works while this window is open; never in an offline bounce.");
     m_bypassBtn.onClick = [this] { toggleBypass(); };
     m_matchBtn.onClick  = [this] { toggleMatch(); };

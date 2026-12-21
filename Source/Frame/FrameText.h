@@ -112,12 +112,13 @@ struct Monitor
     Louder louder = Louder::neither;   // nextLouder(), held by the window from tick to tick
 };
 
-// Match is turning your plugin down: it is the louder, by the match in force.
+// Match is turning your plugin down: it is the louder, by the match in force,
+// with a Pre sending to match to.
 // A dropped match still turns it down while a new one is measured: that shows
 // whatever the latch says, or the line would hide why.
 inline bool turnedDown (const Monitor& m)
 {
-    return m.matchOn && (m.louder == Louder::after || (m.match.drop() && m.match.inForceDb > 0.0f));
+    return m.matchOn && m.preActive && (m.louder == Louder::after || (m.match.drop() && m.match.inForceDb > 0.0f));
 }
 
 // Bypass or Match is changing what you hear, as the engine plays it: Bypass
@@ -225,7 +226,7 @@ inline juce::String matchLine (const Monitor& h)
 {
     const auto& m = h.match;
     return bullet() + "Match on: playing " + juce::String (m.inForceDb, 1) + " dB quieter than your plugin"
-         + theme::separatorDot() + (m.drop() ? kMeasuringAgain : "as loud as Bypass");
+         + (m.drop() ? theme::separatorDot() + kMeasuringAgain : juce::String());
 }
 
 // The line while Bypass or Match changes what you hear (compareHeard).
