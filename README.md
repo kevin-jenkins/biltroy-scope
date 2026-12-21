@@ -32,12 +32,26 @@ Its ten tabs come in two kinds:
   gain reduction), **Waveform** (shape and clipping), **Stereo** (width and mono safety by
   frequency) and **Null** (what changed, as Post minus Pre).
 - **TEST** tabs have Pre play a known signal through the plugin and measure its response:
-  **Harmonics** (THD, THD+N, aliasing and IMD), **EQ Curve** (level and phase response),
+  **Harmonics** (THD, THD+N, aliasing and IMD, and whether the aliasing is likely to be audible), **EQ Curve** (level and phase response),
   **Compression** (the static transfer curve), **Attack / Release** (the gain-reduction envelope)
   and **Distortion** (THD against frequency).
 
 Because the test signals run through the real chain in your DAW, you measure the plugin exactly
 as it's set up in your session.
+
+On every tab:
+
+- **Plain-language verdicts.** Each tab's headline says what the reading means for your mix and,
+  for a warning, what to try next. **What does this mean?** beside it explains more, and technical
+  terms such as THD+N or intermodulation show their meaning on hover.
+- **Bypass and Match.** **Bypass** plays the audio as it was before the plugin. **Match** turns the
+  plugin's output down to the loudness it had going in, so you compare the sound, not the level.
+  Both act only while the Scope window is open, and an offline bounce is always your plugin's real
+  output.
+- **Plugin CPU.** How much of each audio buffer's time your plugin takes, typical and worst.
+
+Scope also measures outboard gear: put the two Scopes around your DAW's external-effect insert,
+and it finds the round trip's delay and maps the EQ curve of whatever is in the loop.
 
 ## Download
 
