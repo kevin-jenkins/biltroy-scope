@@ -78,23 +78,25 @@ enum class CycleMatch { Same, Different, Unknown };
 // Different when every one they share disagrees. Unknown when they share
 // none, or one agrees and the other doesn't (a host time that changes per
 // call, a timeline shifted a block or more): never a guess either way.
-// One exception: the host's time agrees and the later insert's timeline
-// (`b`) is behind the earlier's (`a`) by less than `maxShift` samples. That
-// is a host that hands a later insert the time of the audio it receives,
-// behind by the latency between them (Cubase): Same. Only for a host
-// known to do that (maxShift 0 otherwise), and never a later insert ahead
-// (see ScopeRole.h).
-inline CycleMatch matchCycles (const Cycle& a, const Cycle& b, uint64_t maxShift = 0) noexcept
+// One exception, `shiftedTimelines`: a host known to hand a later insert the
+// time of the audio it receives, behind the earlier's by the latency between
+// them and never ahead (Cubase). There, while playing, the later insert (`b`)
+// level with the earlier (`a`) or behind it is Same, whatever the host's
+// time says, since that may be read at each call. The wrong way round, `b`
+// would be meeting the last cycle's `a`, and be ahead of it by a block and
+// the latency: never Same. (A loop's wrap can put one such block behind;
+// the meter needs far more than one.)
+inline CycleMatch matchCycles (const Cycle& a, const Cycle& b, bool shiftedTimelines = false) noexcept
 {
     const bool byTime = a.hostTimeNs != 0 && b.hostTimeNs != 0;
     const bool byPos  = a.position   != 0 && b.position   != 0;
+    if (shiftedTimelines && byPos && b.position <= a.position) return CycleMatch::Same;
     if (! byTime && ! byPos) return CycleMatch::Unknown;
     const bool timeAgrees = ! byTime || a.hostTimeNs == b.hostTimeNs;
     const bool posAgrees  = ! byPos  || a.position   == b.position;
     if (timeAgrees && posAgrees) return CycleMatch::Same;
     if (! timeAgrees && ! posAgrees) return CycleMatch::Different;
-    if (! (byTime && byPos)) return CycleMatch::Different;
-    return (timeAgrees && b.position < a.position && a.position - b.position < maxShift) ? CycleMatch::Same : CycleMatch::Unknown;
+    return byTime && byPos ? CycleMatch::Unknown : CycleMatch::Different;
 }
 
 // Which track an instance is on, as a hash of the name the host gives it
@@ -168,7 +170,7 @@ inline Judgement judge (const PreEnd& pre, uint32_t lastCount, const PostStart& 
     // The witnesses only rule out a Post called before Pre, reading the last
     // cycle's end; Post's audio arriving later rules that out by itself.
     if (! post.orderFromAudio)
-        switch (matchCycles (pre.cycle, post.cycle, shiftedTimelines ? (uint64_t) post.numSamples : 0u))
+        switch (matchCycles (pre.cycle, post.cycle, shiftedTimelines))
         {
             case CycleMatch::Different: return { Verdict::NotBackToBack };          // another host cycle
             case CycleMatch::Unknown:   return { Verdict::Unconfirmed };            // never a guess

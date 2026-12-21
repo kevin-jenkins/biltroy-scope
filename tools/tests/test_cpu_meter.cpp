@@ -240,11 +240,11 @@ TEST_CASE ("CPU meter: the window rolls, the peak holds until Reset")
     CHECK (r.peak == doctest::Approx (0.3));
 }
 
-TEST_CASE ("CPU meter: one block on another thread means parallel, and drops what was measured")
+TEST_CASE ("CPU meter: one block on another thread before a whole history in order means parallel, and drops what was measured")
 {
     Meter m;
     Host h { m };
-    h.blocks (100, 1000);
+    h.blocks (Meter::kHistory - 1, 1000);   // the first isn't judged: two short of a history
     REQUIRE (m.read().state == Meter::State::Measuring);
     // A pool that put Pre on another worker once: the earlier same-thread
     // blocks were chance, not order.
@@ -252,15 +252,31 @@ TEST_CASE ("CPU meter: one block on another thread means parallel, and drops wha
     auto r = m.read();
     CHECK (r.state == Meter::State::Parallel);
     CHECK (r.blocks == 0);
-    // It stays so while that block is in the history...
-    h.blocks (Meter::kHistory - 1, 1000);
-    CHECK (m.read().state == Meter::State::Parallel);
-    // ...and only once it has gone does a number show, from blocks measured since.
-    h.block (3000);
+}
+
+TEST_CASE ("CPU meter: a lone block on another thread in a whole history is left out, and the reading stands")
+{
+    Meter m;
+    Host h { m };
+    h.blocks (101, 1000);
+    h.block (9000, Run::OtherThread);
+    auto r = m.read();
+    CHECK (r.state == Meter::State::Measuring);
+    CHECK (r.blocks == 100);
+    CHECK (r.peak == doctest::Approx (0.1));   // that block isn't in it
+    // A second while the first is in the history: parallel, and all dropped.
+    h.blocks (Meter::kHistory - 2, 1000);
+    CHECK (m.read().state == Meter::State::Measuring);
+    h.block (1000, Run::OtherThread);
+    r = m.read();
+    CHECK (r.state == Meter::State::Parallel);
+    CHECK (r.blocks == 0);
+    // The first leaves the history: one is left, and what was measured since shows.
+    h.blocks (Meter::kMinBlocks, 3000);
     r = m.read();
     CHECK (r.state == Meter::State::Measuring);
-    CHECK (r.blocks == Meter::kHistory);
-    CHECK (r.peak == doctest::Approx (0.3));
+    CHECK (r.blocks == Meter::kMinBlocks);
+    CHECK (r.typical == doctest::Approx (0.3));
 }
 
 TEST_CASE ("CPU meter: a host that runs the chain in parallel shows no number")
@@ -412,26 +428,27 @@ TEST_CASE ("CPU meter: blocks measured while the order can't be confirmed never 
     CHECK (r.peak  == doctest::Approx (0.1));
     CHECK (r.worst == doctest::Approx (0.1));
 }
-TEST_CASE ("CPU timing: one host time, and Post's timeline behind Pre's by less than a block, is one cycle")
+TEST_CASE ("CPU timing: in a host that shifts later inserts back, Post's timeline level with Pre's or behind is one cycle")
 {
     // A host that hands a later insert the time of the audio it receives
-    // (Cubase): the host's time for the cycle pairs them, while Post is
-    // behind by less than its block.
-    CHECK (matchCycles ({ 900, 48001 }, { 900, 48001 - 67 }, kBlk) == CycleMatch::Same);
-    CHECK (matchCycles ({ 900, 48001 }, { 900, 48001 - (kBlk - 1) }, kBlk) == CycleMatch::Same);
-    // A block or more behind: as far as the previous cycle, so not told.
-    CHECK (matchCycles ({ 900, 48001 }, { 900, 48001 - kBlk }, kBlk) == CycleMatch::Unknown);
-    // Post ahead: could be roles the wrong way round with a host time read
-    // per call. Not told.
-    CHECK (matchCycles ({ 900, 48001 }, { 900, 48001 + 67 }, kBlk) == CycleMatch::Unknown);
-    // No shared host time: the timeline alone can't pair a shifted cycle.
-    CHECK (matchCycles ({ 0, 48001 }, { 0, 48001 - 67 }, kBlk) == CycleMatch::Different);
-    CHECK (matchCycles ({ 900, 48001 }, { 901, 48001 - 67 }, kBlk) == CycleMatch::Different);
+    // (Cubase). The host's time may be the cycle's, read at each call, or
+    // not given: the timeline alone pairs them, at any latency.
+    for (uint64_t postTime : { 900, 901, 0 })
+    {
+        CAPTURE (postTime);
+        for (uint64_t behind : { 0, 67, kBlk - 1, kBlk, 10031 })
+            CHECK (matchCycles ({ 900, 48001 }, { postTime, 48001 - behind }, true) == CycleMatch::Same);
+        // Ahead: the roles the wrong way round, never one cycle.
+        for (uint64_t ahead : { 1, 67, kBlk, kBlk + 67 })
+            CHECK (matchCycles ({ 900, 48001 }, { postTime, 48001 + ahead }, true) != CycleMatch::Same);
+    }
+    // Stopped, there is no timeline: only the host's time can tell.
+    CHECK (matchCycles ({ 900, 0 }, { 901, 0 }, true) == CycleMatch::Different);
+    CHECK (matchCycles ({ 900, 0 }, { 900, 0 }, true) == CycleMatch::Same);
 
-    // judge() pairs by Post's block size, and only in a host known to shift
-    // later inserts back.
-    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 67 }), true).verdict == Verdict::Measured);
-    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - kBlk }), true).verdict == Verdict::Unconfirmed);
+    // judge() pairs so only in a host known to shift later inserts back.
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 901, 48001 - 67 }), true).verdict == Verdict::Measured);
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 901, 48001 })).verdict == Verdict::Unconfirmed);
     CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 67 })).verdict == Verdict::Unconfirmed);
 }
 TEST_CASE ("CPU timing: Post's audio arriving after Pre's pairs them by call order alone")
@@ -439,11 +456,11 @@ TEST_CASE ("CPU timing: Post's audio arriving after Pre's pairs them by call ord
     // A timeline a block and more behind, a host time per insert: the
     // witnesses can't place the two in one cycle...
     auto post = postStart (7500, kAudio, { 901, 48001 - 4000 });
-    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, post, true).verdict == Verdict::NotBackToBack);
-    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 4000 }), true).verdict == Verdict::Unconfirmed);
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, post).verdict == Verdict::NotBackToBack);
+    CHECK (judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, postStart (7500, kAudio, { 900, 48001 - 4000 })).verdict == Verdict::Unconfirmed);
     // ...but Post's audio arrives after Pre's: Post can't have run first.
     post.orderFromAudio = true;
-    const auto j = judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, post, true);
+    const auto j = judge (preEnd (2, 5000, kAudio, { 900, 48001 }), 1, post);
     CHECK (j.verdict == Verdict::Measured);
     CHECK (j.share == doctest::Approx (0.25));
     // Everything else still holds: another thread, Pre twice, a gap too long.
