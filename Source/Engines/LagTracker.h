@@ -32,6 +32,7 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -81,7 +82,8 @@ namespace scope
                 pre += skip; post += skip; n -= skip;
             }
             m_heardTo = endPos;
-            if (n <= 0) return;
+            if (n <= 0 || (m_sweepPlaying && m_locked)) return;
+            if (! dropSweepTail (pre, post, n)) return;
 
             remember (pre, post, n, need);
             m_sinceEstimate += n;
@@ -112,8 +114,28 @@ namespace scope
             const double hz = toneHz > 0.0 ? toneHz : 0.0;
             if (hz == m_stepToneHz) return;
             m_stepToneHz = hz;
-            ++m_gen;
-            m_write = m_filled = m_sinceEstimate = 0;
+            forgetHeard();
+        }
+
+        // Message thread: whether Pre plays the sine sweep (the Distortion
+        // tab, the EQ curve by level). A sweep is a tone at every moment,
+        // and an estimate from it lands a period or so out, a different one
+        // each time; each new answer would move the alignment and drop the
+        // sweep's capture under way, so none would finish. While it plays,
+        // a locked delay stays and nothing is estimated: the sweep finds the
+        // last fraction of a period itself, from the capture. With none
+        // locked (no music heard yet, or the window reopened on a chain that
+        // may have changed), the sweep is estimated from until one locks:
+        // that one is close enough for the sweep, and moving to it drops at
+        // most the capture under way. Starting or stopping drops what was
+        // heard and any estimate under way, as the step does; stopping also
+        // drops the sweep's tail (see dropSweepTail).
+        void setSweepPlaying (bool playing)
+        {
+            if (playing == m_sweepPlaying) return;
+            m_sweepPlaying = playing;
+            m_sweepTail = playing ? SweepTail::none : SweepTail::thisCapture;
+            forgetHeard();
         }
 
         int  lagSamples() const { return m_lag; }
@@ -159,6 +181,34 @@ namespace scope
         bool estimateRunningForTest() const                   { return m_jobBusy; }
 
     private:
+        // After the sweep stops: the capture drained then ends with it, and
+        // Post carries it for up to the longest delay looked for after that.
+        // Neither is music to find the delay from. False: nothing left.
+        bool dropSweepTail (const float*& pre, const float*& post, int& n)
+        {
+            if (m_sweepTail == SweepTail::thisCapture)
+            {
+                m_sweepTail = SweepTail::maxLag;
+                m_tailLeft  = (int) std::lround (analysis::kMaxLagMs * 1.0e-3 * m_sr);
+                return false;
+            }
+            if (m_sweepTail == SweepTail::maxLag)
+            {
+                const int k = std::min (n, m_tailLeft);
+                pre += k; post += k; n -= k; m_tailLeft -= k;
+                if (m_tailLeft == 0) m_sweepTail = SweepTail::none;
+            }
+            return n > 0;
+        }
+
+        // What was heard and an estimate under way no longer count: the
+        // signal changed kind (the step, the sweep). The lag found stays.
+        void forgetHeard()
+        {
+            ++m_gen;
+            m_write = m_filled = m_sinceEstimate = 0;
+        }
+
         void restart (double sampleRate, int need)
         {
             m_sr = sampleRate;
@@ -256,6 +306,10 @@ namespace scope
         int      m_jobN = 0, m_jobLag = -1;
         double   m_jobSr = 0.0, m_jobToneHz = 0.0;
         double   m_stepToneHz = 0.0;        // message thread
+        bool     m_sweepPlaying = false;    // message thread: setSweepPlaying
+        enum class SweepTail { none, thisCapture, maxLag };
+        SweepTail m_sweepTail = SweepTail::none;   // dropSweepTail
+        int       m_tailLeft  = 0;                 // samples still to drop
         uint32_t m_jobGen = 0, m_gen = 0;   // m_gen: bumped when tracking starts over
         bool     m_jobBusy = false;         // message thread: handed over, not yet taken
         std::atomic<bool> m_jobDone { false };

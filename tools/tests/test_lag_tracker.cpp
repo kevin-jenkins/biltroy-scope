@@ -9,9 +9,11 @@
 #include "distorted_noise.h"
 #include "step_mark.h"
 #include "Engines/LagTracker.h"
+#include "Engines/SweepPlan.h"
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <string>
 #include <thread>
 #include <vector>
@@ -239,6 +241,91 @@ TEST_CASE ("LagTracker: the step starting drops what was heard before it")
     for (int i = 0; i < ticks; ++i) f.tick();
     CHECK (f.t.estimatesForTest() == before);
     CHECK (f.t.lagSamples() == 0);   // kept meanwhile
+}
+
+// A sweep is a tone at every moment: an estimate from it lands a period or
+// more out, a different one each time, and each answer moved the
+// alignment, dropping the Distortion tab's capture under way.
+// `cycles` of Pre's sweep at length `length`, through `delay` samples, an
+// editor tick (1/60 s) at a time; `afterTick` runs after each.
+template <typename AfterTick>
+static void feedSweep (Feed& f, int delay, int cycles, int length, AfterTick afterTick)
+{
+    const auto plan = scope::sweep::planFor (scopetest::kSR, scope::sweep::kLengths[length].seconds);
+    const int total = cycles * plan.cycleSamples;
+    std::vector<float> pre ((size_t) total), post ((size_t) total, 0.0f);
+    for (int i = 0; i < total; ++i) pre[(size_t) i] = (float) (0.5 * scope::sweep::sample (plan, i % plan.cycleSamples));
+    for (int i = delay; i < total; ++i) post[(size_t) i] = 0.8f * pre[(size_t) (i - delay)];
+    const int n = (int) (scopetest::kSR / 60.0);
+    for (int at = 0; at + n <= total; at += n)
+    {
+        f.pos += (uint64_t) n;
+        f.t.update (pre.data() + at, post.data() + at, n, scopetest::kSR, f.pos);
+        afterTick();
+    }
+}
+
+TEST_CASE ("LagTracker: while the sweep plays, the delay music gave it holds")
+{
+    Feed f (64, 10.0);
+    f.t.setWaitForEstimateForTest (true);
+    f.lockOn();
+    REQUIRE (f.t.lagSamples() == 64);
+    const int before = f.t.estimatesForTest();
+
+    f.t.setSweepPlaying (true);
+    feedSweep (f, 64, 4, 1, [&] { CHECK (f.t.lagSamples() == 64); });
+    CHECK (f.t.estimatesForTest() == before);   // none from the sweep
+
+    // Music again: the tracker estimates from it, and from it only. The
+    // capture drained as the sweep stops ends with it, and Post carries it
+    // for up to the longest delay looked for: neither is heard.
+    f.t.setSweepPlaying (false);
+    f.tick();   // the capture drained as it stops, which ends with the sweep
+    const int n = (int) (scopetest::kSR / 60.0);
+    const int need = scope::analysis::requiredLagSamples (scopetest::kSR);
+    const int tail = (int) (scope::analysis::kMaxLagMs * 1.0e-3 * scopetest::kSR);
+    for (int i = 0; i < (need + tail) / n - 1; ++i) f.tick();
+    CHECK (f.t.estimatesForTest() == before);   // not until a whole window of music
+    for (int i = 0; i < 60 && f.t.estimatesForTest() == before; ++i) f.tick();
+    CHECK (f.t.estimatesForTest() > before);
+    CHECK (f.t.lagSamples() == 64);
+}
+
+TEST_CASE ("LagTracker: a sweep with no delay locked finds one close enough for the sweep, then holds it")
+{
+    // Measure pressed before any music: a linear-phase EQ's 150 ms is
+    // further out than the 2 s sweep looks for its own delay.
+    constexpr int kDelay = 7200;
+    const auto plan = scope::sweep::planFor (scopetest::kSR, scope::sweep::kLengths[1].seconds);
+    const double reach = 0.5 * -scope::sweep::harmonicDelaySamples (plan, 2);
+    REQUIRE (kDelay > reach);
+
+    Feed f (kDelay, 10.0);
+    f.t.setWaitForEstimateForTest (true);
+    f.t.setSweepPlaying (true);
+    int lockedAt = -1, moves = 0;
+    feedSweep (f, kDelay, 6, 1, [&]
+    {
+        if (! f.t.locked()) return;
+        if (lockedAt >= 0 && f.t.lagSamples() != lockedAt) ++moves;
+        lockedAt = f.t.lagSamples();
+    });
+    REQUIRE (f.t.locked());
+    CHECK (std::abs (f.t.lagSamples() - kDelay) < reach);
+    CHECK (moves == 0);   // locked once, then held
+}
+
+TEST_CASE ("LagTracker: an estimate under way when the sweep starts is dropped")
+{
+    Feed f (64, 10.0);
+    f.hold = true;
+    f.tickUntilRunning();
+    f.t.setSweepPlaying (true);
+    f.hold = false;
+    f.waitForEstimates (1);
+    f.tick();   // takes the answer: from before the sweep, so dropped
+    CHECK_FALSE (f.t.locked());
 }
 
 TEST_CASE ("LagTracker: a step it can't read keeps the delay music gave it")
