@@ -81,7 +81,7 @@ namespace scope
                 pre += skip; post += skip; n -= skip;
             }
             m_heardTo = endPos;
-            if (n <= 0) return;
+            if (n <= 0 || m_sweepPlaying) return;
 
             remember (pre, post, n, need);
             m_sinceEstimate += n;
@@ -112,8 +112,22 @@ namespace scope
             const double hz = toneHz > 0.0 ? toneHz : 0.0;
             if (hz == m_stepToneHz) return;
             m_stepToneHz = hz;
-            ++m_gen;
-            m_write = m_filled = m_sinceEstimate = 0;
+            forgetHeard();
+        }
+
+        // Message thread: whether Pre plays the sine sweep (the Distortion
+        // tab, the EQ curve by level). A sweep is a tone at every moment,
+        // and an estimate from it lands a period or more out, a different
+        // one each time; each new answer would move the alignment and drop
+        // the sweep's capture under way, so none would finish. While it
+        // plays, nothing is estimated and the delay found before stays (the
+        // sweep reads its own delay from the capture). Starting or stopping
+        // drops what was heard and any estimate under way, as the step does.
+        void setSweepPlaying (bool playing)
+        {
+            if (playing == m_sweepPlaying) return;
+            m_sweepPlaying = playing;
+            forgetHeard();
         }
 
         int  lagSamples() const { return m_lag; }
@@ -159,6 +173,14 @@ namespace scope
         bool estimateRunningForTest() const                   { return m_jobBusy; }
 
     private:
+        // What was heard and an estimate under way no longer count: the
+        // signal changed kind (the step, the sweep). The lag found stays.
+        void forgetHeard()
+        {
+            ++m_gen;
+            m_write = m_filled = m_sinceEstimate = 0;
+        }
+
         void restart (double sampleRate, int need)
         {
             m_sr = sampleRate;
@@ -256,6 +278,7 @@ namespace scope
         int      m_jobN = 0, m_jobLag = -1;
         double   m_jobSr = 0.0, m_jobToneHz = 0.0;
         double   m_stepToneHz = 0.0;        // message thread
+        bool     m_sweepPlaying = false;    // message thread: setSweepPlaying
         uint32_t m_jobGen = 0, m_gen = 0;   // m_gen: bumped when tracking starts over
         bool     m_jobBusy = false;         // message thread: handed over, not yet taken
         std::atomic<bool> m_jobDone { false };
