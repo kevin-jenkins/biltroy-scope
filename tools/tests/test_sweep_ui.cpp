@@ -244,6 +244,60 @@ TEST_CASE ("Distortion UI: a capture is analysed off the message thread and draw
     CHECK (waitForResult (*reopened));
 }
 
+// Distortion Measure at the default length, then `cycles` sweep cycles
+// through a mild second-harmonic shaper delayed `delay` samples, an editor
+// tick at a time; how the alignment moved and how many cycles were captured.
+struct DelayedSweepRun { int cycles = 0, lagMin = 0, lagMax = 0, lagMoves = 0; uint32_t captures = 0; };
+
+static DelayedSweepRun measureThroughDelay (P& p, E& e, int delay, int cycles)
+{
+    const int tick = (int) (scopetest::kSR / 60.0);
+    e.thdViewForTest().clickLengthForTest (1);   // the default length
+    measureDistortion (e);
+    settle (e);
+    auto line = std::make_shared<std::vector<double>> ((size_t) delay, 0.0);
+    auto head = std::make_shared<size_t> (0);
+    auto feed = scopetest::feedFor (1);
+    feed.device = [&feed, line, head] (int at, double)
+    {
+        const double y = (*line)[*head];
+        (*line)[*head] = scopetest::bandLimitedShaper (feed.plan, at, feed.amp, 0.1, 0.0);
+        *head = (*head + 1) % line->size();
+        return y;
+    };
+    DelayedSweepRun run;
+    run.cycles = cycles;
+    run.lagMin = run.lagMax = p.getAlignLag();
+    int lag = p.getAlignLag();
+    const uint32_t before = p.sweepCaptures();
+    for (int done = 0; done < cycles * feed.plan.cycleSamples + scopetest::kBlk; done += tick)
+    {
+        feed.run (p, tick);
+        e.tickForTest();
+        if (p.getAlignLag() != lag) ++run.lagMoves;
+        lag = p.getAlignLag();
+        run.lagMin = std::min (run.lagMin, lag);
+        run.lagMax = std::max (run.lagMax, lag);
+    }
+    run.captures = p.sweepCaptures() - before;
+    return run;
+}
+
+// The result: H2 at a2 A / 2 wherever THD reads.
+static void checkSecondHarmonic (E& e)
+{
+    REQUIRE (waitForResult (e));
+    const auto& d = e.thdViewForTest().resultForTest();
+    int read = 0;
+    for (int k = 0; k < d.size(); ++k)
+        if (d.thdOk[(size_t) k])
+        {
+            ++read;
+            CHECK (d.pct (2, k) == doctest::Approx (100.0 * 0.1 * 0.5 / 2.0).epsilon (0.03));
+        }
+    CHECK (read > 100);
+}
+
 // Music first, through a plugin with a delay, so Scope has found the delay;
 // then Measure, ticking the editor as the sweep plays. An estimate from the
 // sweep lands a period or more out, a different one each time, and each
@@ -268,42 +322,28 @@ TEST_CASE ("Distortion UI: through a delaying plugin, the delay holds and every 
     }
     REQUIRE (p->getAlignLag() == kDelay);
 
-    e->thdViewForTest().clickLengthForTest (1);   // the default length
-    measureDistortion (*e);
-    settle (*e);
-    auto line = std::make_shared<std::vector<double>> ((size_t) kDelay, 0.0);
-    auto head = std::make_shared<size_t> (0);
-    auto feed = scopetest::feedFor (1);
-    feed.device = [&feed, line, head] (int at, double)
-    {
-        const double y = (*line)[*head];
-        (*line)[*head] = scopetest::bandLimitedShaper (feed.plan, at, feed.amp, 0.1, 0.0);
-        *head = (*head + 1) % line->size();
-        return y;
-    };
-    const uint32_t before = p->sweepCaptures();
-    const int cycles = 5;
-    int lagMin = kDelay, lagMax = kDelay;
-    for (int done = 0; done < cycles * feed.plan.cycleSamples + scopetest::kBlk; done += tick)
-    {
-        feed.run (*p, tick);
-        e->tickForTest();
-        lagMin = std::min (lagMin, p->getAlignLag());
-        lagMax = std::max (lagMax, p->getAlignLag());
-    }
-    CHECK (lagMin == kDelay);
-    CHECK (lagMax == kDelay);
-    CHECK (p->sweepCaptures() - before >= (uint32_t) (cycles - 1));   // the first starts as Measure turns on
-    REQUIRE (waitForResult (*e));
-    const auto& d = e->thdViewForTest().resultForTest();
-    int read = 0;
-    for (int k = 0; k < d.size(); ++k)
-        if (d.thdOk[(size_t) k])
-        {
-            ++read;
-            CHECK (d.pct (2, k) == doctest::Approx (100.0 * 0.1 * 0.5 / 2.0).epsilon (0.03));   // a2 A / 2
-        }
-    CHECK (read > 100);
+    const auto run = measureThroughDelay (*p, *e, kDelay, 5);
+    CHECK (run.lagMin == kDelay);
+    CHECK (run.lagMax == kDelay);
+    CHECK (run.captures >= (uint32_t) (run.cycles - 1));   // the first starts as Measure turns on
+    checkSecondHarmonic (*e);
+}
+
+// Measure pressed before any music: no delay locked, and a linear-phase EQ's
+// 150 ms is further out than the 2 s sweep looks for its own. The tracker
+// finds one from the sweep, close enough, moves to it once and holds it.
+TEST_CASE ("Distortion UI: with no delay found yet, the sweep finds one through a long-latency plugin")
+{
+    constexpr int kDelay = 7200;
+    auto p = prepared();
+    auto e = openEditor (*p);
+    e->content().lagTrackerForTest().setWaitForEstimateForTest (true);
+    REQUIRE (p->getAlignLag() == 0);
+
+    const auto run = measureThroughDelay (*p, *e, kDelay, 6);
+    CHECK (run.lagMoves == 1);
+    CHECK (run.captures >= (uint32_t) (run.cycles - 2));   // one starts with Measure, one is dropped as the delay moves
+    checkSecondHarmonic (*e);
 }
 
 TEST_CASE ("Distortion UI: the frozen curve and the sweep length survive save and reopen")
