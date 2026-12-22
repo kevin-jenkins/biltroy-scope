@@ -56,8 +56,9 @@ plays about four minutes of audio in real time.
 The music is not in the repository. `--program` is the mix most shots play
 (40 s of it, from `--program-start`) and `--guitar` the guitar the Waveform
 shots play (20 s). Leave either out and the shots play material generated
-here: a band loop for the program, plucked strings for the guitar. The
-release screenshots used a mix from 95 s in and a guitar from 20 s:
+here: a band loop for the program, plucked strings for the guitar. That is
+enough for the screenshots, and the 2.1.0 ones used it. The 2.0 screenshots
+used a mix from 95 s in and a guitar from 20 s:
 
 ```powershell
 & tools\render-harness\build\ScopeShots_artefacts\Release\ScopeShots.exe shots --program mix.flac --program-start 95 --guitar guitar.wav --guitar-start 20
