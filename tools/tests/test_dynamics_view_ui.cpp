@@ -18,7 +18,7 @@ TEST_CASE ("Dynamics view: the sentence's average cut is the big number")
     for (int i = 12; i < 120; ++i)
     {
         const float average = (float) i * 0.1f + 0.03f;
-        for (float over : { -0.5f, 0.0f, 0.1f, 0.4f, 5.3f })   // under: the peak hold fades first
+        for (float over : { -2.0f, -0.5f, 0.0f, 0.1f, 0.4f, 5.3f })   // under: the peak hold fades first
         {
             v.setReadingsForTest (-average, -(average + over), -18.0f, -18.0f - average);
             const auto s = v.summary();
