@@ -342,7 +342,7 @@ TEST_CASE ("Harmonics in Scope: the tab asks what harmonics it adds, and draws i
     scopetest::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabHarmonics).onClick();
-    CHECK (f.headlineText().question.startsWith ("TEST"));
+    CHECK (f.headlineText().question == PostTabs::tabQuestion (PostTabIds::TabHarmonics));
     CHECK (f.headlineText().question.endsWith ("What harmonics does it add?"));
 
     auto& v = f.contentForTest().harmonicsView();

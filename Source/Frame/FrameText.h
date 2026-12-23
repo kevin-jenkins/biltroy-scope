@@ -181,7 +181,6 @@ struct HeadlineFacts
 {
     juce::String setupWarning;     // from setupWarning(), or empty
     Monitor monitor;
-    bool isTest = false;           // a TEST tab is showing
     juce::String tabQuestion;      // the showing tab's question
     Verdict verdict;               // the showing tab's verdict and its number
     juce::String delayNote;        // the plugin's delay, once a Pre is found
@@ -262,7 +261,7 @@ inline void putQuestion (Headline& t, const HeadlineFacts& f)
         t.compare = true;
     }
     else
-        t.question = juce::String (f.isTest ? "TEST" : "LISTEN") + dot + f.tabQuestion;
+        t.question = f.tabQuestion;
 }
 
 // The verdict's first clause is the finding; the rest supports it, and

@@ -767,7 +767,6 @@ ScopeFrame::HeadlineText ScopeFrame::headlineText() const
     text::HeadlineFacts f;
     f.setupWarning = m_setupWarning;
     f.monitor      = monitor();
-    f.isTest       = m_content.activeTab() >= kFirstMeasTab;
     f.tabQuestion  = PostTabs::tabQuestion (m_content.activeTab());
     f.verdict      = shownVerdict();
     f.delayNote    = m_content.delayNote();
