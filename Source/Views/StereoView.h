@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "ExportTable.h"
 #include "ViewTheme.h"
+#include "StereoReadout.h"
 #include "StereoVerdict.h"
 #include "Post/PostProcessor.h"
 #include "Engines/Analysis.h"
@@ -58,7 +59,7 @@ public:
         m_st.bbWidthPre = -18.0f; m_st.bbWidthPost = -9.0f;
         m_st.bbCorrPre  = 0.8f;   m_st.bbCorrPost  = -0.2f;
         m_st.monoLossPre = -0.5f; m_st.monoLossPost = -4.5f;
-        judge();
+        takeReadout();
         m_gonio.fillForTest ([] (int i, float& xPost, float& yPost, float& xPre, float& yPre)
         {
             const float a = (float) i * 0.05f;
@@ -74,7 +75,7 @@ public:
         m_st.stereoSource = true;
         m_st.bbWidthPre = widthPre; m_st.bbWidthPost = widthPost; m_st.bbCorrPost = corrPost;
         m_st.monoLossPre = monoLossPre; m_st.monoLossPost = monoLossPost;
-        judge();
+        takeReadout();
     }
 
     void mouseMove (const juce::MouseEvent&) override;
@@ -167,8 +168,10 @@ private:
 
     PostProcessor& m_proc;
     PostProcessor::StereoResult m_st;
-    scope::StereoVerdict m_verdict;   // the headline's edges, with hysteresis, from m_st
-    void judge();                     // m_verdict from this m_st
+    scope::StereoReadout m_readout;    // the broadband numbers on show, from m_st
+    int m_updatesToReadout = 0;        // update()s until the next one; 0: now
+    scope::StereoVerdict m_verdict;    // the headline's edges, with hysteresis, from m_readout
+    void takeReadout();                // m_readout and m_verdict from this m_st
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     ViewOptions m_options;   // start over
 

@@ -54,7 +54,7 @@ void PostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     resetEnvelope();
     resetStereo();
     m_harm.prepare (sampleRate);
-    m_stereo.restartFrames();
+    m_stereo.prepare (sampleRate);
     m_align.reset();
     // Listening starts over from Post: a re-prepare forgets the gain, so the
     // difference must fade in again once the new session fits.

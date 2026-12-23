@@ -23,7 +23,7 @@ it.
 
 The window opens at **1280 × 800** and resizes freely (down to 960 × 600). It has three parts:
 
-- **The headline (top).** Every tab states the question it answers, then what it found, in plain words, with the one number that answers it shown large at the right. For example, on Compression: *TEST · How hard does it squash loud sounds?* → **Starts compressing near −20 dB** · *ratio about 4.0:1* → **RATIO 4.0 :1**. On Stereo: **Wider by 4.2 dB** · *safe in mono*. The headline turns **amber** when it's something worth acting on (clipping, mono cancellation).
+- **The headline (top).** Every tab states the question it answers, then what it found, in plain words, with the one number that answers it shown large at the right. For example, on Compression: *TEST · How hard does it squash loud sounds?* → **Starts compressing near −20 dB** · *ratio about 4.0:1* → **RATIO 4.0 :1**. On Stereo: **Wider** · *safe in mono* → **WIDTH CHANGE +4.2 dB**. The headline turns **amber** when it's something worth acting on (clipping, mono cancellation).
 - **The graph (middle).** The tab's view, taking most of the window.
 - **The dock (bottom).** All **ten tabs** as icons, grouped by how they get their signal:
   - **LISTEN** (your program material): **Tone · Dynamics · Waveform · Stereo · Null**

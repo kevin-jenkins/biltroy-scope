@@ -52,6 +52,9 @@ namespace scope
         static constexpr int   kSize    = 1 << kOrder;    // 2048
         static constexpr int   kBins    = kSize / 2 + 1;  // 1025
         static constexpr float kFloorDb = -40.0f;         // display floor for width
+        // The broadband average's time constant: long enough that the numbers
+        // hold still to be read, short enough to follow a change in seconds.
+        static constexpr double kBroadbandSeconds = 1.0;
 
         struct Result
         {
@@ -73,16 +76,26 @@ namespace scope
             restartFrames();
         }
 
+        // Off the audio thread: the rate the average is timed at. The frames
+        // under way start over.
+        void prepare (double sampleRate)
+        {
+            m_sampleRate = sampleRate > 0.0 ? sampleRate : 48000.0;
+            restartFrames();
+        }
+
         // Audio thread: n samples of one side's L and R.
         void push (Side s, const float* l, const float* r, int n)
         {
-            if (l == nullptr || r == nullptr) return;
+            if (l == nullptr || r == nullptr || n <= 0) return;
             restartIfReset();
             auto& ch = m_ch[s];
 
-            // Broadband sums, decayed per block, for the correlation / mono-loss readouts.
-            // Accumulated privately here; published under the lock on frame completion.
-            constexpr double kBbDecay = 0.95;
+            // Broadband sums for the width, correlation and mono-loss readouts,
+            // averaged over time and not over blocks, so they move at the same
+            // pace at any buffer size. Accumulated privately here; published
+            // under the lock on frame completion.
+            const double keep = std::exp (-(double) n / (kBroadbandSeconds * m_sampleRate));
             Broadband& bb = ch.bbLive;
             double ll = 0.0, rr = 0.0, lr = 0.0;
             for (int i = 0; i < n; ++i)
@@ -91,12 +104,12 @@ namespace scope
                 rr += (double) r[i] * r[i];
                 lr += (double) l[i] * r[i];
             }
-            const double inv = 1.0 / juce::jmax (1, n);
+            const double inv = 1.0 / n;
             if (allValid (l, (size_t) n) && allValid (r, (size_t) n))   // NaN, Inf or a runaway level: skip the block
             {
-                bb.ll = bb.ll * kBbDecay + (ll * inv) * (1.0 - kBbDecay);
-                bb.rr = bb.rr * kBbDecay + (rr * inv) * (1.0 - kBbDecay);
-                bb.lr = bb.lr * kBbDecay + (lr * inv) * (1.0 - kBbDecay);
+                bb.ll = bb.ll * keep + (ll * inv) * (1.0 - keep);
+                bb.rr = bb.rr * keep + (rr * inv) * (1.0 - keep);
+                bb.lr = bb.lr * keep + (lr * inv) * (1.0 - keep);
             }
 
             for (int i = 0; i < n; ++i)
@@ -334,6 +347,7 @@ namespace scope
         }
 
 
+        double                              m_sampleRate = 48000.0;   // prepare
         std::array<float, kSize>            m_win {};    // Hann, normalised
         // Each side's L and R, packed and transformed together. Audio thread only.
         StagedPairFft                       m_fftPre { kOrder }, m_fftPost { kOrder };

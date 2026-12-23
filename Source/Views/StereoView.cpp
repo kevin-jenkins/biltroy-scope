@@ -26,6 +26,7 @@ void StereoView::reset()
 {
     m_proc.resetStereo();
     m_verdict = {};
+    m_updatesToReadout = 0;
     m_gonio.clear();
     repaint();
 }
@@ -59,7 +60,7 @@ void StereoView::consumeCapture (const CaptureChunk& cap)
 void StereoView::update()
 {
     m_proc.getStereo (m_st);
-    judge();
+    if (--m_updatesToReadout < 0) takeReadout();
 
     m_smooth.apply (m_st.widthPre,  m_st.valid, m_dWidthPre);
     m_smooth.apply (m_st.widthPost, m_st.valid, m_dWidthPost);
@@ -434,16 +435,17 @@ void StereoView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) c
     g.drawText ("POST", lx + lw * 2 / 3, y, lw / 3, 12, juce::Justification::centredRight);
     y += 16;
 
-    auto dbStr = [] (float v) { return (v <= PostProcessor::kStereoFloorDb + 0.01f)
-                                       ? juce::String ("mono") : juce::String (v, 1) + " dB"; };
+    const auto& r = m_readout;
+    auto dbStr = [] (float v) { return scope::StereoReadout::isMono (v)
+                                       ? juce::String ("mono") : scope::StereoReadout::widthText (v) + " dB"; };
 
-    row ("Width", dbStr (m_st.bbWidthPre), dbStr (m_st.bbWidthPost), nullptr);
-    row ("Phase", juce::String (m_st.bbCorrPre, 2), juce::String (m_st.bbCorrPost, 2),
-         m_st.bbCorrPost < 0.0f ? "below 0" : nullptr);
+    row ("Width", dbStr (r.widthPre), dbStr (r.widthPost), nullptr);
+    row ("Phase", juce::String (r.corrPre, 2), juce::String (r.corrPost, 2),
+         r.corrPost < 0.0f ? "below 0" : nullptr);
     // Mono-sum loss: how much level disappears when summed. Flagged once it bites.
-    row ("In mono", juce::String (m_st.monoLossPre, 1) + " dB",
-                  juce::String (m_st.monoLossPost, 1) + " dB",
-         m_st.monoLossPost < -3.0f ? "below -3 dB" : nullptr);
+    row ("In mono", juce::String (r.monoLossPre, 1) + " dB",
+                  juce::String (r.monoLossPost, 1) + " dB",
+         r.monoLossPost < -3.0f ? "below -3 dB" : nullptr);
 }
 
 void StereoView::paint (juce::Graphics& g)
@@ -575,10 +577,13 @@ int StereoView::laneAt (juce::Point<float> p) const
     return -1;
 }
 
-void StereoView::judge()
+void StereoView::takeReadout()
 {
-    m_verdict = scope::StereoVerdict::next (m_verdict, { m_st.bbWidthPost - m_st.bbWidthPre, m_st.bbCorrPost,
-                                                         m_st.monoLossPost, m_st.monoLossPre - m_st.monoLossPost });
+    m_updatesToReadout = scope::StereoReadout::kEveryUpdates - 1;
+    m_readout = scope::StereoReadout::from (m_st);
+    const auto& r = m_readout;
+    m_verdict = scope::StereoVerdict::next (m_verdict, { r.widthPost - r.widthPre, r.corrPost,
+                                                         r.monoLossPost, r.monoLossPre - r.monoLossPost });
 }
 
 ViewTheme::Summary StereoView::summary() const
@@ -586,9 +591,9 @@ ViewTheme::Summary StereoView::summary() const
     if (! m_st.stereoSource)
         return { "This track is mono  -  there is no stereo image to compare." };
 
-    const float floor = PostProcessor::kStereoFloorDb + 0.01f;
     juce::String s, hero;
-    const bool preMono = m_st.bbWidthPre <= floor, postMono = m_st.bbWidthPost <= floor;
+    const bool preMono  = scope::StereoReadout::isMono (m_readout.widthPre);
+    const bool postMono = scope::StereoReadout::isMono (m_readout.widthPost);
     if (preMono && postMono)
         s = "Both sides identical (mono)";
     else if (preMono)                 // no side at all going in: a dB difference to the floor means nothing
@@ -597,14 +602,13 @@ ViewTheme::Summary StereoView::summary() const
         s = "Collapses the stereo image to mono";
     else
     {
-        const float d = m_st.bbWidthPost - m_st.bbWidthPre;
-        hero = ViewTheme::fmtSigned (d);
-        s = m_verdict.width == 0 ? juce::String ("Stereo width unchanged")
-          : juce::String (m_verdict.width > 0 ? "Wider by " : "Narrower by ") + ViewTheme::fmtSentenceDb (std::abs (d)) + " dB";
+        // The big number says by how much; a second, rounded one here would disagree with it.
+        hero = ViewTheme::fmtSigned (m_readout.widthChangeShown());
+        s = m_verdict.width == 0 ? "Stereo width unchanged" : m_verdict.width > 0 ? "Wider" : "Narrower";
     }
 
     if (m_verdict.warns())
-        return ViewTheme::Summary { s + "  -  careful: loses " + ViewTheme::fmtSentenceDb (-m_st.monoLossPost) + " dB in mono",
+        return ViewTheme::Summary { s + "  -  careful: loses " + ViewTheme::fmtSentenceDb (-m_readout.monoLossPost) + " dB in mono",
                                     true, "Width change", hero, hero.isEmpty() ? "" : "dB" }
             .about (help::Topic::stereoMonoLoss).then (help::next::kNarrowOrPhase);
     return ViewTheme::Summary { s + "  -  safe in mono", false, "Width change", hero, hero.isEmpty() ? "" : "dB" }
@@ -619,8 +623,8 @@ scope::exporting::Table StereoView::exportTable() const
     const double binW = sr / PostProcessor::kFftSize;
     t.settings = { { "Sample rate (Hz)", juce::String (sr, 0) },
                    { "Stereo source", m_st.stereoSource ? "yes" : "no" },
-                   { "Broadband width Pre / Post (dB)", juce::String (m_st.bbWidthPre, 1) + " / " + juce::String (m_st.bbWidthPost, 1) },
-                   { "Broadband correlation Pre / Post", juce::String (m_st.bbCorrPre, 2) + " / " + juce::String (m_st.bbCorrPost, 2) } };
+                   { "Broadband width Pre / Post (dB)", scope::StereoReadout::widthText (m_readout.widthPre) + " / " + scope::StereoReadout::widthText (m_readout.widthPost) },
+                   { "Broadband correlation Pre / Post", juce::String (m_readout.corrPre, 2) + " / " + juce::String (m_readout.corrPost, 2) } };
     t.xName = "Frequency (Hz)";
     if (! m_st.stereoSource) return t;   // a mono track: drawn as a note, not curves
     std::vector<int> bins;

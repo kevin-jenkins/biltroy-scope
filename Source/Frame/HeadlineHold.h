@@ -135,6 +135,7 @@ private:
     void refreshHero (const text::Verdict& c, double nowMs)
     {
         if (! heroMatches (c) || c.heroValue.isEmpty() || m_shown.heroValue.isEmpty()) return;
+        if (c.heroValue == m_shown.heroValue) return;   // so a number changed less often than kHeroMs shows at once
         if (nowMs - m_heroSinceMs >= kHeroMs) { m_shown.heroValue = c.heroValue; m_heroSinceMs = nowMs; }
     }
 
