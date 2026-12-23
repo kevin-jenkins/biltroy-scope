@@ -45,7 +45,7 @@ TEST_CASE ("Stereo view: the big number is the table's Post less its Pre, and bo
     const int tick = (int) (scopetest::kSR / 30.0), n = (int) (8.0 * scopetest::kSR);
     const auto mid = scopetest::programme (n, 11, scopetest::kSR), side = scopetest::programme (n, 12, scopetest::kSR);
     std::vector<float> l ((size_t) tick), r (l), wl (l), wr (l);
-    int changes = 0, since = 0;
+    int changes = 0, since = 0;   // changes: from the first reading heard on
     juce::String last;
     for (int at = 0; at + tick <= n; at += tick)
     {
@@ -61,7 +61,7 @@ TEST_CASE ("Stereo view: the big number is the table's Post less its Pre, and bo
         const auto w = tableWidths (v);
         REQUIRE (w.size() >= 2);
         const auto shown = w.joinIntoString ("|");
-        if (shown != last)
+        if (shown != last && v.summary().heroValue.isNotEmpty())
         {
             if (changes++ > 0) CHECK (since >= scope::StereoReadout::kEveryUpdates);   // steady between readings
             since = 0;
@@ -72,4 +72,33 @@ TEST_CASE ("Stereo view: the big number is the table's Post less its Pre, and bo
             CHECK (tenths (hero) == tenths (w[w.size() - 1]) - tenths (w[0]));
     }
     CHECK (changes > 10);
+}
+
+TEST_CASE ("Stereo view: the mono warning gives the table's number")
+{
+    PostProcessor p;
+    V v (p);
+    v.setBroadbandForTest (-12.0f, -2.0f, 0.1f, -0.2f, -4.3f);
+    CHECK (v.summary().text == "Wider  -  careful: loses 4.3 dB in mono");
+}
+
+TEST_CASE ("Stereo view: after Start over the first reading shows at once")
+{
+    PostProcessor p;
+    p.prepareToPlay (scopetest::kSR, scopetest::kBlk);
+    V v (p);
+    const int n = 3 * PostProcessor::kFftSize;
+    const auto mid = scopetest::programme (n, 5, scopetest::kSR), side = scopetest::programme (n, 6, scopetest::kSR);
+    std::vector<float> l ((size_t) n), r (l);
+    for (size_t i = 0; i < l.size(); ++i) { l[i] = mid[i] + 0.3f * side[i]; r[i] = mid[i] - 0.3f * side[i]; }
+    auto play = [&] { for (int at = 0; at < n; at += 512) p.injectStereoBlock (l.data() + at, r.data() + at, l.data() + at, r.data() + at, 512); };
+    play();
+    v.update();
+    REQUIRE (v.summary().heroValue.isNotEmpty());
+    v.reset();
+    v.update();                                    // nothing heard yet
+    CHECK (v.summary().heroValue.isEmpty());
+    play();
+    v.update();                                    // the next update, not kEveryUpdates later
+    CHECK (v.summary().heroValue.isNotEmpty());
 }

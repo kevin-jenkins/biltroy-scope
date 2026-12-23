@@ -176,15 +176,15 @@ TEST_CASE ("Dynamics verdict: 'firm' and 'gentle' near their edges never contrad
     CHECK (v.firm);
 
     // The average back and forth across where it shows 3.0: gentle only
-    // while it shows under 3; once gone, back only from 2.5.
+    // while it shows under 3; once gone, back only from 2.7.
     v = drive<V, V::Reading> ({}, { r (2.0f, 4.0f) });
     REQUIRE (v.gentle());
-    for (float avg : { 2.8f, 2.7f, 2.8f, 2.7f, 2.6f })
+    for (float avg : { 2.94f, 2.96f, 2.9f, 2.8f, 2.75f })
     {
         v = drive (v, { r (avg, 4.0f) });
-        CHECK ((! v.gentle() || shown (avg) < V::kGentleAverageCutDb));
+        CHECK ((! v.gentle() || juce::String (avg, 1).getFloatValue() < V::kGentleAverageCutDb));
     }
-    CHECK_FALSE (v.gentle());   // 2.7 shows 2.5, but within the band it stays away
+    CHECK_FALSE (v.gentle());   // 2.8 is under 3, but within the band it stays away
     v = drive (v, { r (2.5f, 4.0f) });
     CHECK (v.gentle());
     v = drive (v, { r (2.5f, 6.0f) });   // firm wins over gentle

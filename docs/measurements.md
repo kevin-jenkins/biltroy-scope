@@ -175,7 +175,7 @@ The loudest moment of the last 2 seconds, going into the plugin and coming out o
 - **A silent output.** When the plugin silences a loud input (a closed gate, a mute), the window centers on the input's loudest moment instead, and the headline says *Silent output* with the input's peak.
 - Pre is lined up with Post for the plugin's delay, so both traces show the same moment of audio. Until the delay is known the headline says *Lining up Pre and Post first* (see [Plugin Delay](#plugin-delay)).
 - Look for: lines overlaid = transparent; different shape = harmonic coloration; flat tops = clipping; with **As played**, a smaller Post = gain reduction.
-- **Test waves.** Waveform opens on your audio. To feed the plugin a known shape, pick one with **WAVE** in the dock (a sine, or a square, saw or triangle), set **TONE** and **LEVEL**, and press **Measure**. Pre replaces your audio with the wave, and the window turns amber while it plays, as on a TEST tab. The square, saw and triangle are band-limited: nothing above half the sample rate, so their top harmonics stop a little short of it. **LEVEL** is the wave's peak. Leaving the tab stops the wave, and a saved project opens with it off. Pre and Post are lined up by the plugin's delay as found from your music; if Scope hasn't found it yet, it finds it from the wave. Found that way, a square or triangle flipped in polarity looks the same as one delayed half a cycle, and a filter's phase shift moves the wave too, so for an exact delay play some music through the plugin first.
+- **Test waves.** Waveform opens on your audio. To feed the plugin a known shape, pick one with **WAVE** in the dock (a sine, or a square, saw or triangle), set **TONE** and **LEVEL**, and press **Measure**. Pre replaces your audio with the wave, and the window turns amber while it plays, as on a test tab. The square, saw and triangle are band-limited: nothing above half the sample rate, so their top harmonics stop a little short of it. **LEVEL** is the wave's peak. Leaving the tab stops the wave, and a saved project opens with it off. Pre and Post are lined up by the plugin's delay as found from your music; if Scope hasn't found it yet, it finds it from the wave. Found that way, a square or triangle flipped in polarity looks the same as one delayed half a cycle, and a filter's phase shift moves the wave too, so for an exact delay play some music through the plugin first.
 
 ---
 
@@ -226,7 +226,7 @@ The two lanes are mathematically linked — both derive from the same measuremen
 
 **Goniometer:** the classic 45°-rotated X/Y display — **mono draws a vertical line**, hard-panned content sits on the diagonals, and a symmetric stereo signal is vertically balanced (a lean suggests an L/R level imbalance). Post in cyan with the Pre trace drawn over it, so the narrower reference stays visible instead of being buried inside the wider one.
 
-**Readouts:** broadband **Width**, **Phase** (correlation: `+1` in phase, `−1` anti-phase), and **In mono** (level lost when summed to mono — `0 dB` is mono-safe) for Pre and Post. Phase turns amber when it goes negative and In mono when the loss exceeds 3 dB.
+**Readouts:** broadband **Width**, **Phase** (correlation: `+1` in phase, `−1` anti-phase), and **In mono** (level lost when summed to mono — `0 dB` is mono-safe) for Pre and Post, averaged over about a second, so allow two or three after a change for them to settle. Phase turns amber when it goes negative and In mono when the loss exceeds 3 dB.
 
 > This tab reads your **program material**, so it needs stereo audio playing — the analysis-channel selector dims, since the tab uses both channels. On a mono track it says so instead of drawing a meaningless curve.
 
@@ -338,7 +338,7 @@ A measured delay of 10 ms or more reads *lined up for x ms, normal for external 
 
 ## Test Signal Controls
 
-On a test tab the right end of the dock holds the test signal's controls: the tab's knobs, then **Measure**, which names the signal it plays (for example *Sine sweeps*) and turns amber, reading *Measuring*, while it plays. Of the LISTEN tabs only Waveform has them, for its test waves; on the others no test signal plays.
+On a test tab the right end of the dock holds the test signal's controls: the tab's knobs, then **Measure**, which names the signal it plays (for example *Sine sweeps*) and turns amber, reading *Measuring*, while it plays. Of the tabs that read your music, only Waveform has them, for its test waves; on the others no test signal plays.
 
 | Tab | Knobs |
 |---|---|

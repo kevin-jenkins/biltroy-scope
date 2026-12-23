@@ -443,9 +443,9 @@ TEST_CASE ("Guidance UI: the explanations quote the numbers the verdicts switch 
     CHECK (TransferView::ratioMeaning (2.96) == ", firm");
     CHECK (TransferView::ratioMeaning (2.94) == ", gentle");
     CHECK (TransferView::ratioMeaning (7.96) == ", like a limiter");
-    // The sentence shows a cut from 1 dB to the nearest 0.5 dB.
-    CHECK (DynamicsView::cutMeaning (-2.76f, -4.0f).isEmpty());
-    CHECK (DynamicsView::cutMeaning (-2.74f, -4.0f) == "  -  gentle leveling");
+    // The sentence shows the average cut in tenths, and the peak cut to the nearest 0.5 dB.
+    CHECK (DynamicsView::cutMeaning (-2.96f, -4.0f).isEmpty());
+    CHECK (DynamicsView::cutMeaning (-2.94f, -4.0f) == "  -  gentle leveling");
     CHECK (DynamicsView::cutMeaning (-4.0f, -5.76f).contains ("firm"));
     CHECK_FALSE (DynamicsView::cutMeaning (-4.0f, -5.74f).contains ("firm"));
 

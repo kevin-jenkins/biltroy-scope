@@ -230,7 +230,11 @@ public:
     void setStereoBeforePublishForTest (std::function<void()> f) { m_stereo.setBeforePublishForTest (std::move (f)); }
     int  stereoFramesPublishedForTest() const { return m_stereo.framesPublishedForTest(); }
     // Editor gates this on tab visibility — it costs four extra FFTs per frame.
-    void setStereoActive (bool b) { m_stereoActive.store (b); }
+    void setStereoActive (bool b)
+    {
+        if (b && ! m_stereoActive.load()) m_stereo.resume();
+        m_stereoActive.store (b);
+    }
 
     //==========================================================================
     // Null (difference) measurement:

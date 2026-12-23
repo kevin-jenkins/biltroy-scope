@@ -411,3 +411,34 @@ TEST_CASE ("Stereo: a width change takes the same time to show at any sample rat
         CHECK (res.bbWidthPost == doctest::Approx (10.0 * std::log10 (0.01 * left + 1.0 - left)).scale (1.0).epsilon (0.12));
     }
 }
+
+// The average is weighted by energy: a loud passage from the last visit would
+// outweigh a quiet one for seconds.
+TEST_CASE ("Stereo: coming back to the tab, audio from the last visit doesn't weigh on the reading")
+{
+    P proc;
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
+    proc.setStereoActive (true);
+    auto play = [&] (int samples, double amp, double side)
+    {
+        const auto m = sine (1000.0, amp, scopetest::kBlk), s = sine (1500.0, amp * side, scopetest::kBlk);
+        std::vector<float> l (m), r (m);
+        for (size_t i = 0; i < l.size(); ++i) { l[i] = m[i] + s[i]; r[i] = m[i] - s[i]; }
+        drive (proc, l, r, samples / scopetest::kBlk);
+    };
+    P::StereoResult loud, back;
+    play ((int) scopetest::kSR * 3, 0.5, 0.1);
+    proc.getStereo (loud);
+    proc.setStereoActive (true);     // still showing: nothing starts over
+    play (2 * P::kFftSize, 0.05, 1.0);
+    proc.getStereo (back);
+    CHECK (std::abs (back.bbWidthPost - loud.bbWidthPost) < 1.0f);
+
+    proc.setStereoActive (false);
+    proc.setStereoActive (true);
+    proc.getStereo (back);
+    CHECK (std::abs (back.bbWidthPost - loud.bbWidthPost) < 1.0f);   // the last reading, until new audio
+    play (3 * P::kFftSize, 0.05, 1.0);
+    proc.getStereo (back);
+    CHECK (std::abs (back.bbWidthPost) < 1.5f);                     // side as loud as mid
+}

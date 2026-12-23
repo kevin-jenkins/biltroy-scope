@@ -60,7 +60,7 @@ void StereoView::consumeCapture (const CaptureChunk& cap)
 void StereoView::update()
 {
     m_proc.getStereo (m_st);
-    if (--m_updatesToReadout < 0) takeReadout();
+    if (--m_updatesToReadout < 0 || m_readout.allMono()) takeReadout();   // the first reading at once
 
     m_smooth.apply (m_st.widthPre,  m_st.valid, m_dWidthPre);
     m_smooth.apply (m_st.widthPost, m_st.valid, m_dWidthPost);
@@ -608,7 +608,7 @@ ViewTheme::Summary StereoView::summary() const
     }
 
     if (m_verdict.warns())
-        return ViewTheme::Summary { s + "  -  careful: loses " + ViewTheme::fmtSentenceDb (-m_readout.monoLossPost) + " dB in mono",
+        return ViewTheme::Summary { s + "  -  careful: loses " + juce::String (-m_readout.monoLossPost, 1) + " dB in mono",
                                     true, "Width change", hero, hero.isEmpty() ? "" : "dB" }
             .about (help::Topic::stereoMonoLoss).then (help::next::kNarrowOrPhase);
     return ViewTheme::Summary { s + "  -  safe in mono", false, "Width change", hero, hero.isEmpty() ? "" : "dB" }

@@ -540,17 +540,19 @@ ViewTheme::Summary DynamicsView::summary() const
 }
 
 // The peak cut for the sentence: rounded as its other levels are, but never
-// under the average beside it, which keeps its tenths.
+// under the average beside it. The hold fades faster than the 30 s average
+// does, and a peak was at least as deep as the average.
 juce::String DynamicsView::peakCutText (float peakDb, const juce::String& average)
 {
     const auto rounded = ViewTheme::fmtSentenceDb (peakDb);
-    return rounded.getFloatValue() >= average.getFloatValue() ? rounded : juce::String (peakDb, 1);
+    return rounded.getFloatValue() >= average.getFloatValue() ? rounded
+         : juce::String (juce::jmax (peakDb, average.getFloatValue()), 1);
 }
 
 // The verdict's edges for a cut's meaning sit where the sentence's rounded
 // number reaches them (DynamicsVerdict.h).
 static_assert (scope::DynamicsVerdict::kMeaningMarginDb * 2.0f == ViewTheme::kSentenceDbStep);
-static_assert (scope::DynamicsVerdict::kGentleAverageCutDb >= ViewTheme::kSentenceDbStepFrom);
+static_assert (scope::DynamicsVerdict::kFirmPeakCutDb >= ViewTheme::kSentenceDbStepFrom);
 
 // What a cut means for a mix, as a clause: firm on the peaks, or gentle on
 // average; nothing between, where the numbers speak for themselves.

@@ -149,6 +149,11 @@ namespace scope
             m_gen.fetch_add (1, std::memory_order_release);
         }
 
+        // Any thread, while no blocks arrive (the tab was hidden): the next
+        // ones start the averages over, so audio from before the gap doesn't
+        // weigh on them. The last reading stays until then.
+        void resume() { m_resumed.store (true, std::memory_order_release); }
+
         // Any thread. Leaves out.stereoSource alone.
         void read (Result& out) const
         {
@@ -336,7 +341,8 @@ namespace scope
         void restartIfReset()
         {
             const uint32_t gen = m_gen.load (std::memory_order_acquire);
-            if (gen == m_genSeen) return;
+            const bool resumed = m_resumed.exchange (false, std::memory_order_acq_rel);
+            if (gen == m_genSeen && ! resumed) return;
             m_genSeen = gen;
             for (auto& ch : m_ch)
             {
@@ -361,6 +367,7 @@ namespace scope
         // before the generation now current.
         std::atomic<uint32_t>               m_gen { 0 };
         uint32_t                            m_genSeen = 0;   // audio thread only
+        std::atomic<bool>                   m_resumed { false };
         std::function<void()>               m_beforePublishForTest;
     };
 }

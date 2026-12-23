@@ -3,8 +3,9 @@
     Biltroy Scope  -  Views/StereoReadout.h
 
     The Stereo tab's broadband numbers as they show: one reading that the big
-    number, the table and the verdict all take, so they never disagree. The
-    view takes a new one a few times a second.
+    number, the table and the verdict all take. The view takes a new one a few
+    times a second. (While a new verdict waits in HeadlineHold, the headline
+    keeps the last one with its number.)
   ==============================================================================
 */
 
@@ -30,6 +31,8 @@ struct StereoReadout
     }
 
     static bool isMono (float widthDb) { return widthDb <= StereoImage::kFloorDb + 0.01f; }
+    // No width on either side: nothing heard yet, or a mono signal.
+    bool allMono() const { return isMono (widthPre) && isMono (widthPost); }
     static juce::String widthText (float widthDb) { return juce::String (widthDb, 1); }
 
     // The table's Post less its Pre, to the tenths the table shows.
