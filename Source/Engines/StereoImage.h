@@ -64,6 +64,7 @@ namespace scope
             float bbWidthPre = kFloorDb, bbWidthPost = kFloorDb;  // broadband dB
             float bbCorrPre  = 1.0f,     bbCorrPost  = 1.0f;
             float monoLossPre = 0.0f,    monoLossPost = 0.0f;     // dB lost summing to mono
+            bool  measured = false;      // both sides published since the last reset() or resume()
             bool  stereoSource = false;  // false => mono track, curves meaningless
         };
 
@@ -145,14 +146,19 @@ namespace scope
         void reset()
         {
             juce::ScopedLock sl (m_lock);
-            for (auto& ch : m_ch) { ch.accPub = Accum {}; ch.bbPub = Broadband {}; }
+            for (auto& ch : m_ch) { ch.accPub = Accum {}; ch.bbPub = Broadband {}; ch.fresh = false; }
             m_gen.fetch_add (1, std::memory_order_release);
         }
 
         // Any thread, while no blocks arrive (the tab was hidden): the next
         // ones start the averages over, so audio from before the gap doesn't
-        // weigh on them. The last reading stays until then.
-        void resume() { m_resumed.store (true, std::memory_order_release); }
+        // weigh on them. The last reading stays until then, not `measured`.
+        void resume()
+        {
+            juce::ScopedLock sl (m_lock);
+            for (auto& ch : m_ch) ch.fresh = false;
+            m_resumed.store (true, std::memory_order_release);
+        }
 
         // Any thread. Leaves out.stereoSource alone.
         void read (Result& out) const
@@ -168,6 +174,7 @@ namespace scope
                 postAcc = m_ch[Post].accPub;
                 bbPre   = m_ch[Pre].bbPub;
                 bbPost  = m_ch[Post].bbPub;
+                out.measured = m_ch[Pre].fresh && m_ch[Post].fresh;
             }
 
             fillBins (preAcc,  out.widthPre,  out.corrPre,  &out.valid);
@@ -222,6 +229,7 @@ namespace scope
             Broadband bbLive;   // audio thread only
             Broadband bbFrame;  // audio thread only: bbLive when the pending frame filled
             Broadband bbPub;    // m_lock
+            bool      fresh = false;   // m_lock: published since the last reset() or resume()
         };
 
         // One side's per-bin width and correlation. A bin is only trustworthy once
@@ -336,6 +344,7 @@ namespace scope
             if (! sl.isLocked() || m_gen.load (std::memory_order_relaxed) != m_genSeen) return;
             ch.accPub = acc;
             ch.bbPub = ch.bbFrame;
+            ch.fresh = true;
         }
 
         void restartIfReset()

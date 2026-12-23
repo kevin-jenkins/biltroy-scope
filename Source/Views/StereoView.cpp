@@ -25,6 +25,8 @@ void StereoView::resized()
 void StereoView::reset()
 {
     m_proc.resetStereo();
+    m_st.measured = false;
+    m_readout = {};
     m_verdict = {};
     m_updatesToReadout = 0;
     m_gonio.clear();
@@ -60,7 +62,8 @@ void StereoView::consumeCapture (const CaptureChunk& cap)
 void StereoView::update()
 {
     m_proc.getStereo (m_st);
-    if (--m_updatesToReadout < 0 || m_readout.allMono()) takeReadout();   // the first reading at once
+    if (! m_st.measured)                 { m_updatesToReadout = 0; m_verdict = {}; }   // the first reading shows at once
+    else if (--m_updatesToReadout < 0)   takeReadout();
 
     m_smooth.apply (m_st.widthPre,  m_st.valid, m_dWidthPre);
     m_smooth.apply (m_st.widthPost, m_st.valid, m_dWidthPost);
@@ -590,6 +593,8 @@ ViewTheme::Summary StereoView::summary() const
 {
     if (! m_st.stereoSource)
         return { "This track is mono  -  there is no stereo image to compare." };
+    if (! m_st.measured)
+        return { "Listening for audio  -  this shows what the plugin does to the stereo width." };
 
     juce::String s, hero;
     const bool preMono  = scope::StereoReadout::isMono (m_readout.widthPre);

@@ -880,6 +880,7 @@ void PostTabs::switchTab (int index)
 
     // Four extra FFTs: only run them while the Stereo tab is actually showing.
     m_proc.setStereoActive (index == TabStereo);
+    if (index == TabStereo) m_stereoView.update();   // so its headline doesn't open on the last visit's reading
     // The null averages only while its tab shows; each visit starts a fresh
     // session (the processor resets it on activation). Leaving stops listening.
     m_proc.setNullActive (index == TabNull);

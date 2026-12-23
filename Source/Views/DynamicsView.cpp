@@ -100,7 +100,15 @@ void DynamicsView::measureCut (const CaptureChunk& cap)
 void DynamicsView::judge()
 {
     const auto& r = m_grStats.readings();
-    m_verdict = scope::DynamicsVerdict::next (m_verdict, { -r.average, -r.peakHold, r.postDb - r.preDb });
+    m_verdict = scope::DynamicsVerdict::next (m_verdict, { -r.average, peakCut(), r.postDb - r.preDb });
+}
+
+// The most it turned down, for the sentence and its verdict. The hold fades
+// faster than the 30 s average, and a peak was at least as deep as the average.
+float DynamicsView::peakCut() const
+{
+    const auto& r = m_grStats.readings();
+    return juce::jmax (-r.peakHold, -r.average);
 }
 
 void DynamicsView::mouseDoubleClick (const juce::MouseEvent& e)
@@ -527,7 +535,7 @@ ViewTheme::Summary DynamicsView::summary() const
     if (noDrop)
         s = "No drop in level measured  -  make-up gain can hide compression; the Compression test shows it";
     else
-        s = "Turning down about " + average + " dB on average, up to " + peakCutText (-r.peakHold, average) + " dB on peaks";
+        s = "Turning down about " + average + " dB on average, up to " + peakCutText (peakCut(), average) + " dB on peaks";
 
     const float delta = r.postDb - r.preDb;
     if (m_verdict.level != 0)
@@ -540,13 +548,11 @@ ViewTheme::Summary DynamicsView::summary() const
 }
 
 // The peak cut for the sentence: rounded as its other levels are, but never
-// under the average beside it. The hold fades faster than the 30 s average
-// does, and a peak was at least as deep as the average.
+// under the average beside it, which keeps its tenths.
 juce::String DynamicsView::peakCutText (float peakDb, const juce::String& average)
 {
     const auto rounded = ViewTheme::fmtSentenceDb (peakDb);
-    return rounded.getFloatValue() >= average.getFloatValue() ? rounded
-         : juce::String (juce::jmax (peakDb, average.getFloatValue()), 1);
+    return rounded.getFloatValue() >= average.getFloatValue() ? rounded : juce::String (peakDb, 1);
 }
 
 // The verdict's edges for a cut's meaning sit where the sentence's rounded

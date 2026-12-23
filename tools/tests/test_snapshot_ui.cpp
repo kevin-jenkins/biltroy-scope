@@ -374,6 +374,7 @@ TEST_CASE ("Snapshot: every tab exports the numbers it draws, and they read back
         CAPTURE (tab);
         f.selectTabForTest (tab);
         if (tab == PostTabs::TabNull) c.nullView().setResultForTest (nul);   // a new Null tab starts over
+        if (tab == PostTabs::TabStereo) c.stereoView().fillForTest();         // and Stereo reads its engine
         REQUIRE (c.activeExport() != nullptr);
         const auto t = f.exportTable();
         CHECK (! t.empty());

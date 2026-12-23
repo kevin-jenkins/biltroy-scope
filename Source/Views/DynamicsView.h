@@ -109,6 +109,7 @@ private:
     scope::GrStats      m_grStats;   // the cut readings and the levels
     scope::DynamicsVerdict m_verdict;   // the headline's edges, with hysteresis, from m_grStats
     void judge();                       // m_verdict from the readings now
+    float peakCut() const;              // dB, at least the average
 
     // How far Post lags Pre, in samples (set by the editor's LagTracker). Pre
     // is read back by this much before comparing levels; without it every

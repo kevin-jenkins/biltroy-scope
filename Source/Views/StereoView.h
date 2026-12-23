@@ -55,7 +55,7 @@ public:
             m_dCorrPre  [(size_t) k] = 0.8f;
             m_dCorrPost [(size_t) k] = 0.8f - 1.2f * t;
         }
-        m_st.stereoSource = true;
+        m_st.stereoSource = m_st.measured = true;
         m_st.bbWidthPre = -18.0f; m_st.bbWidthPost = -9.0f;
         m_st.bbCorrPre  = 0.8f;   m_st.bbCorrPost  = -0.2f;
         m_st.monoLossPre = -0.5f; m_st.monoLossPost = -4.5f;
@@ -72,7 +72,7 @@ public:
     // Broadband readings, as the processor would give them, judged for the headline.
     void setBroadbandForTest (float widthPre, float widthPost, float corrPost, float monoLossPre, float monoLossPost)
     {
-        m_st.stereoSource = true;
+        m_st.stereoSource = m_st.measured = true;
         m_st.bbWidthPre = widthPre; m_st.bbWidthPost = widthPost; m_st.bbCorrPost = corrPost;
         m_st.monoLossPre = monoLossPre; m_st.monoLossPost = monoLossPost;
         takeReadout();

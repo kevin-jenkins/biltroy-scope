@@ -27,6 +27,8 @@ TEST_CASE ("Dynamics view: the sentence's average cut is the big number")
             CHECK (s.text.startsWith ("Turning down about " + s.heroValue + " dB on average, up to "));
             const auto peak = s.text.fromFirstOccurrenceOf ("up to ", false, false).getFloatValue();
             CHECK (peak >= s.heroValue.getFloatValue());
+            if (peak < DynamicsView::kFirmPeakCutDb) CHECK_FALSE (s.text.contains ("firm"));
+            if (peak >= DynamicsView::kFirmPeakCutDb + 0.5f) CHECK (s.text.contains ("firm"));
         }
     }
 }

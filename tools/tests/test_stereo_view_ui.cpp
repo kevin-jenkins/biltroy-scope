@@ -6,7 +6,10 @@
 #include "programme.h"
 #include "Post/PostProcessor.h"
 #include "Views/StereoView.h"
+#include "Frame/ScopeFrame.h"
+#include "view_rig.h"
 
+#include <cmath>
 #include <vector>
 
 namespace
@@ -97,8 +100,55 @@ TEST_CASE ("Stereo view: after Start over the first reading shows at once")
     REQUIRE (v.summary().heroValue.isNotEmpty());
     v.reset();
     v.update();                                    // nothing heard yet
-    CHECK (v.summary().heroValue.isEmpty());
+    CHECK (v.summary().text.startsWith ("Listening for audio"));
+    CHECK (v.summary().heroLabel.isEmpty());         // no verdict, so the frame's hold lets the next one through
     play();
     v.update();                                    // the next update, not kEveryUpdates later
     CHECK (v.summary().heroValue.isNotEmpty());
+}
+
+TEST_CASE ("Stereo in Scope's window: no verdict before a reading, and none kept from the last visit")
+{
+    scopetest::PostRig r;
+    auto& f = r.frame();
+    auto& tabs = f.contentForTest();
+    auto& p = r.p.postProcessor();
+    double nowMs = 0.0;
+    f.setHeadlineClockForTest ([&nowMs] { return nowMs; });
+    const int n = 512;
+    std::vector<float> l ((size_t) n), wide (l), rr (l), wideR (l);
+    long at = 0;
+    // `ms` of audio through a widener (gain on the side), ticking the view as the window does.
+    auto run = [&] (double ms, float gain)
+    {
+        for (const double end = nowMs + ms; nowMs < end; nowMs += 1000.0 * n / scopetest::kSR)
+        {
+            for (int i = 0; i < n; ++i, ++at)
+            {
+                const float m = 0.3f * (float) std::sin (0.13 * (double) at), s = 0.1f * (float) std::sin (0.19 * (double) at);
+                l[(size_t) i] = m + s;            rr[(size_t) i] = m - s;
+                wide[(size_t) i] = m + gain * s;  wideR[(size_t) i] = m - gain * s;
+            }
+            p.injectStereoBlock (l.data(), rr.data(), wide.data(), wideR.data(), n);
+            tabs.stereoView().update();
+            tabs.refreshHeadlineForTest();
+            f.syncHeadlineForTest();
+        }
+    };
+    p.injectStereoBlock (l.data(), rr.data(), l.data(), rr.data(), 1);   // a stereo track
+    tabs.stereoView().update();
+    tabs.switchTab (PostTabs::TabStereo);
+    f.syncHeadlineForTest();
+    CHECK (f.headlineText().finding == "Listening for audio");
+    run (2500.0, 2.0f);
+    CHECK (f.headlineText().finding == "Wider");
+    CHECK (f.headlineText().heroValue == "+6.0");
+
+    tabs.switchTab (PostTabs::TabSpectrum);
+    f.syncHeadlineForTest();
+    tabs.switchTab (PostTabs::TabStereo);
+    f.syncHeadlineForTest();
+    CHECK_FALSE (f.headlineText().finding.startsWith ("Wider"));   // the widener may be off by now
+    run (2500.0, 1.0f);
+    CHECK (f.headlineText().finding == "Stereo width unchanged");
 }
