@@ -28,10 +28,10 @@ its place in the chain:
 
 Its ten tabs come in two kinds:
 
-- **LISTEN** tabs read your own music as it plays: **Tone** (spectrum), **Dynamics** (level and
+- **Listening** tabs read your own music as it plays: **Tone** (spectrum), **Dynamics** (level and
   gain reduction), **Waveform** (shape and clipping), **Stereo** (width and mono safety by
   frequency) and **Null** (what changed, as Post minus Pre).
-- **TEST** tabs have Pre play a known signal through the plugin and measure its response:
+- **Test** tabs have Pre play a known signal through the plugin and measure its response:
   **Harmonics** (THD, THD+N, aliasing and IMD, and whether the aliasing is likely to be audible), **EQ Curve** (level and phase response),
   **Compression** (the static transfer curve), **Attack / Release** (the gain-reduction envelope)
   and **Distortion** (THD against frequency).

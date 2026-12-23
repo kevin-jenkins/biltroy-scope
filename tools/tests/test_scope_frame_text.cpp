@@ -167,13 +167,11 @@ TEST_CASE ("Scope frame text: the question line")
         CHECK (t.setup);
         CHECK_FALSE (t.warn);
     }
-    SUBCASE ("the tab's question, LISTEN or TEST")
+    SUBCASE ("the tab's question, with nothing before it")
     {
-        auto f = facts ({});
-        CHECK (headline (f).question == "LISTEN" + dot + "How hard it compresses");
-        f.isTest = true;
-        CHECK (headline (f).question == "TEST" + dot + "How hard it compresses");
-        CHECK_FALSE (headline (f).warn);
+        const auto t = headline (facts ({}));
+        CHECK (t.question == "How hard it compresses");
+        CHECK_FALSE (t.warn);
     }
     SUBCASE ("a test signal or the difference replaces your audio, in amber")
     {
@@ -188,7 +186,7 @@ TEST_CASE ("Scope frame text: the question line")
     }
     SUBCASE ("Match alone says by how much it turns your plugin down, and nothing while it doesn't")
     {
-        const juce::String tab = "LISTEN" + dot + "How hard it compresses";
+        const juce::String tab = "How hard it compresses";
         const auto t = headline (facts (compare (false, 2.04f, 2.04f)));
         CHECK (t.question == bullet() + "Match on: playing 2.0 dB quieter than your plugin");
         CHECK (t.compare);
@@ -236,7 +234,7 @@ TEST_CASE ("Scope frame text: the question line")
             auto m = compare (bypass, 1.0f, 1.0f);
             m.nonRealtime = true;
             CHECK_FALSE (headline (facts (m)).compare);
-            CHECK (question (m) == "LISTEN" + dot + "How hard it compresses");
+            CHECK (question (m) == "How hard it compresses");
             auto host = compare (bypass, 1.0f, 1.0f);
             host.hostBypassed = true;
             CHECK_FALSE (headline (facts (host)).compare);
@@ -303,7 +301,7 @@ TEST_CASE ("Scope frame text: a side is the louder from kLouderOnDb, until the m
         const float afterLouder[] = { 0.3f, 0.1f, 0.24f, 0.06f, 0.16f, 0.26f, 0.07f, 0.2f };
         struct Run { const float* dbs; bool bypass; Frame frame; const char* says; };
         const Run runs[] = {
-            { aboutLevel,  false, Frame::none,    "LISTEN" },
+            { aboutLevel,  false, Frame::none,    "How hard it compresses" },
             { aboutLevel,  true,  Frame::compare, "as loud as with it" },
             { afterLouder, false, Frame::compare, "quieter than your plugin" },
         };

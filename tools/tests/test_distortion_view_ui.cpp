@@ -271,7 +271,7 @@ TEST_CASE ("Distortion in Scope: the tab asks where it distorts, and draws in th
     scopetest::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabThd).onClick();
-    CHECK (f.headlineText().question.startsWith ("TEST"));
+    CHECK (f.headlineText().question == PostTabs::tabQuestion (PostTabIds::TabThd));
     CHECK (f.headlineText().question.endsWith ("Where does it distort?"));
 
     auto& v = f.contentForTest().thdView();

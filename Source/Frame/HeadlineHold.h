@@ -127,14 +127,16 @@ private:
             m_shown.next  = c.next;
             m_shown.topic = c.topic;
             m_textSinceMs = nowMs;
+            if (c.heroInText) m_shown.heroValue = c.heroValue;
         }
-        refreshHero (c, nowMs);
+        if (! c.heroInText) refreshHero (c, nowMs);   // else only with the sentence, so the two agree
     }
 
     // The hero keeps up while it names the same number and both have one.
     void refreshHero (const text::Verdict& c, double nowMs)
     {
         if (! heroMatches (c) || c.heroValue.isEmpty() || m_shown.heroValue.isEmpty()) return;
+        if (c.heroValue == m_shown.heroValue) return;   // so a number changed less often than kHeroMs shows at once
         if (nowMs - m_heroSinceMs >= kHeroMs) { m_shown.heroValue = c.heroValue; m_heroSinceMs = nowMs; }
     }
 

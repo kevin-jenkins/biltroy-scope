@@ -315,7 +315,7 @@ TEST_CASE ("Attack/Rel in Scope: the tab asks how fast it reacts, and draws in t
     scopetest::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabEnvelope).onClick();
-    CHECK (f.headlineText().question.startsWith ("TEST"));
+    CHECK (f.headlineText().question == PostTabs::tabQuestion (PostTabIds::TabEnvelope));
     CHECK (f.headlineText().question.endsWith ("How fast does it react?"));
 
     auto& v = f.contentForTest().envelopeView();

@@ -136,6 +136,39 @@ TEST_CASE ("Headline hold: a shown sentence's numbers refresh every kSentenceNum
     CHECK (heroChanges >= 12);
 }
 
+TEST_CASE ("Headline hold: a hero its sentence gives too never disagrees with it, and both keep refreshing")
+{
+    auto cut = [] (double db)
+    {
+        auto v = verdict ("Turning down about " + juce::String (db, 1) + " dB on average", juce::String (db, 1));
+        v.heroInText = true;
+        return v;
+    };
+    auto h = showing (cut (3.0));
+    int changes = 0, i = 0;
+    for (double t = 33.0; t < 6000.0; t += 33.4)
+    {
+        const auto before = h.shown().text;
+        h.update (cut (3.0 + 0.1 * (++i % 9)), t);
+        changes += h.shown().text != before ? 1 : 0;
+        CHECK (h.shown().text.contains ("about " + h.shown().heroValue + " dB"));
+    }
+    CHECK (changes >= 4);
+}
+
+TEST_CASE ("Headline hold: a hero that changes less often than kHeroMs shows on the tick it changes")
+{
+    // The Stereo tab's: a new reading every 8 updates (267 ms), the table beside it moving with it.
+    auto h = showing (verdict ("Wider", "1.0"));
+    int i = 0;
+    for (double t = 33.0; t < 6000.0; t += 33.4, ++i)
+    {
+        const auto n = juce::String (1.0 + 0.1 * (i / 8), 1);
+        h.update (verdict ("Wider", n), t);
+        if (t > 300.0) CHECK (h.shown().heroValue == n);
+    }
+}
+
 TEST_CASE ("Headline hold: the hero waits with its sentence, so the two never disagree")
 {
     auto h = showing (verdict ("Stereo width unchanged", "0.9"));

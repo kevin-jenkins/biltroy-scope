@@ -52,6 +52,9 @@ namespace scope
         static constexpr int   kSize    = 1 << kOrder;    // 2048
         static constexpr int   kBins    = kSize / 2 + 1;  // 1025
         static constexpr float kFloorDb = -40.0f;         // display floor for width
+        // The broadband average's time constant: long enough that the numbers
+        // hold still to be read, short enough to follow a change in seconds.
+        static constexpr double kBroadbandSeconds = 1.0;
 
         struct Result
         {
@@ -61,6 +64,7 @@ namespace scope
             float bbWidthPre = kFloorDb, bbWidthPost = kFloorDb;  // broadband dB
             float bbCorrPre  = 1.0f,     bbCorrPost  = 1.0f;
             float monoLossPre = 0.0f,    monoLossPost = 0.0f;     // dB lost summing to mono
+            bool  measured = false;      // both sides published since the last reset() or resume()
             bool  stereoSource = false;  // false => mono track, curves meaningless
         };
 
@@ -73,16 +77,26 @@ namespace scope
             restartFrames();
         }
 
+        // Off the audio thread: the rate the average is timed at. The frames
+        // under way start over.
+        void prepare (double sampleRate)
+        {
+            m_sampleRate = sampleRate > 0.0 ? sampleRate : 48000.0;
+            restartFrames();
+        }
+
         // Audio thread: n samples of one side's L and R.
         void push (Side s, const float* l, const float* r, int n)
         {
-            if (l == nullptr || r == nullptr) return;
+            if (l == nullptr || r == nullptr || n <= 0) return;
             restartIfReset();
             auto& ch = m_ch[s];
 
-            // Broadband sums, decayed per block, for the correlation / mono-loss readouts.
-            // Accumulated privately here; published under the lock on frame completion.
-            constexpr double kBbDecay = 0.95;
+            // Broadband sums for the width, correlation and mono-loss readouts,
+            // averaged over time and not over blocks, so they move at the same
+            // pace at any buffer size. Accumulated privately here; published
+            // under the lock on frame completion.
+            const double keep = std::exp (-(double) n / (kBroadbandSeconds * m_sampleRate));
             Broadband& bb = ch.bbLive;
             double ll = 0.0, rr = 0.0, lr = 0.0;
             for (int i = 0; i < n; ++i)
@@ -91,12 +105,12 @@ namespace scope
                 rr += (double) r[i] * r[i];
                 lr += (double) l[i] * r[i];
             }
-            const double inv = 1.0 / juce::jmax (1, n);
+            const double inv = 1.0 / n;
             if (allValid (l, (size_t) n) && allValid (r, (size_t) n))   // NaN, Inf or a runaway level: skip the block
             {
-                bb.ll = bb.ll * kBbDecay + (ll * inv) * (1.0 - kBbDecay);
-                bb.rr = bb.rr * kBbDecay + (rr * inv) * (1.0 - kBbDecay);
-                bb.lr = bb.lr * kBbDecay + (lr * inv) * (1.0 - kBbDecay);
+                bb.ll = bb.ll * keep + (ll * inv) * (1.0 - keep);
+                bb.rr = bb.rr * keep + (rr * inv) * (1.0 - keep);
+                bb.lr = bb.lr * keep + (lr * inv) * (1.0 - keep);
             }
 
             for (int i = 0; i < n; ++i)
@@ -132,8 +146,18 @@ namespace scope
         void reset()
         {
             juce::ScopedLock sl (m_lock);
-            for (auto& ch : m_ch) { ch.accPub = Accum {}; ch.bbPub = Broadband {}; }
+            for (auto& ch : m_ch) { ch.accPub = Accum {}; ch.bbPub = Broadband {}; ch.fresh = false; }
             m_gen.fetch_add (1, std::memory_order_release);
+        }
+
+        // Any thread, while no blocks arrive (the tab was hidden): the next
+        // ones start the averages over, so audio from before the gap doesn't
+        // weigh on them. The last reading stays until then, not `measured`.
+        void resume()
+        {
+            juce::ScopedLock sl (m_lock);
+            for (auto& ch : m_ch) ch.fresh = false;
+            m_resumed.store (true, std::memory_order_release);
         }
 
         // Any thread. Leaves out.stereoSource alone.
@@ -150,6 +174,7 @@ namespace scope
                 postAcc = m_ch[Post].accPub;
                 bbPre   = m_ch[Pre].bbPub;
                 bbPost  = m_ch[Post].bbPub;
+                out.measured = m_ch[Pre].fresh && m_ch[Post].fresh;
             }
 
             fillBins (preAcc,  out.widthPre,  out.corrPre,  &out.valid);
@@ -204,6 +229,7 @@ namespace scope
             Broadband bbLive;   // audio thread only
             Broadband bbFrame;  // audio thread only: bbLive when the pending frame filled
             Broadband bbPub;    // m_lock
+            bool      fresh = false;   // m_lock: published since the last reset() or resume()
         };
 
         // One side's per-bin width and correlation. A bin is only trustworthy once
@@ -318,12 +344,14 @@ namespace scope
             if (! sl.isLocked() || m_gen.load (std::memory_order_relaxed) != m_genSeen) return;
             ch.accPub = acc;
             ch.bbPub = ch.bbFrame;
+            ch.fresh = true;
         }
 
         void restartIfReset()
         {
             const uint32_t gen = m_gen.load (std::memory_order_acquire);
-            if (gen == m_genSeen) return;
+            const bool resumed = m_resumed.exchange (false, std::memory_order_acq_rel);
+            if (gen == m_genSeen && ! resumed) return;
             m_genSeen = gen;
             for (auto& ch : m_ch)
             {
@@ -334,6 +362,7 @@ namespace scope
         }
 
 
+        double                              m_sampleRate = 48000.0;   // prepare
         std::array<float, kSize>            m_win {};    // Hann, normalised
         // Each side's L and R, packed and transformed together. Audio thread only.
         StagedPairFft                       m_fftPre { kOrder }, m_fftPost { kOrder };
@@ -347,6 +376,7 @@ namespace scope
         // before the generation now current.
         std::atomic<uint32_t>               m_gen { 0 };
         uint32_t                            m_genSeen = 0;   // audio thread only
+        std::atomic<bool>                   m_resumed { false };
         std::function<void()>               m_beforePublishForTest;
     };
 }

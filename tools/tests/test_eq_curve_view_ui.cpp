@@ -280,7 +280,7 @@ TEST_CASE ("EQ curve in Scope: the tab asks how it shapes the frequencies, with 
     scopetest::PostRig r;
     auto& f = r.frame();
     f.tabForTest (PostTabIds::TabLinear).onClick();
-    CHECK (f.headlineText().question.startsWith ("TEST"));
+    CHECK (f.headlineText().question == PostTabs::tabQuestion (PostTabIds::TabLinear));
     CHECK (f.headlineText().question.endsWith ("How does it shape the frequencies?"));
 
     auto& v = f.contentForTest().linearView();

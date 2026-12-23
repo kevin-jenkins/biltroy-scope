@@ -102,14 +102,17 @@ namespace ViewTheme
         juce::String heroLabel, heroValue, heroUnit;
         help::Topic  topic = help::Topic::none;
         juce::String next;
+        bool         heroInText = false;   // the sentence gives the hero number too: they change together
 
         Summary about (help::Topic t) const          { auto s = *this; s.topic = t; return s; }
         Summary then (const juce::String& step) const { auto s = *this; s.next = step; return s; }
+        Summary quotingHero() const                   { auto s = *this; s.heroInText = true; return s; }
 
         bool operator!= (const Summary& o) const
         {
             return text != o.text || warn != o.warn || heroValue != o.heroValue
-                || heroLabel != o.heroLabel || heroUnit != o.heroUnit || topic != o.topic || next != o.next;
+                || heroLabel != o.heroLabel || heroUnit != o.heroUnit || topic != o.topic || next != o.next
+                || heroInText != o.heroInText;
         }
     };
 

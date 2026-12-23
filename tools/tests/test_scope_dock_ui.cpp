@@ -30,7 +30,7 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
     f.tabForTest (PostTabIds::TabStereo).triggerClick();
     scopetest::pumpMessages (50);
     CHECK (f.contentForTest().activeTab() == PostTabIds::TabStereo);
-    CHECK (f.headlineText().question.startsWith ("LISTEN"));
+    CHECK (f.headlineText().question == PostTabs::tabQuestion (PostTabIds::TabStereo));
     for (int i = 0; i < PostTabIds::TabCount; ++i)
         CHECK (f.tabForTest (i).isActive() == (i == PostTabIds::TabStereo));
 
@@ -41,10 +41,10 @@ TEST_CASE ("Scope UI: the dock's tabs switch the tab, and the chosen one wears t
     const auto other = f.tabForTest (PostTabIds::TabSpectrum).getBounds();
     CHECK (img.getPixelAt (other.getX() + 3, other.getY()).getARGB() == tk::colour::surface::bar);
 
-    // A TEST tab says so, and shows its knobs and Measure.
+    // A test tab asks its question, and shows its knobs and Measure.
     f.tabForTest (PostTabIds::TabHarmonics).triggerClick();
     scopetest::pumpMessages (50);
-    CHECK (f.headlineText().question.startsWith ("TEST"));
+    CHECK (f.headlineText().question == PostTabs::tabQuestion (PostTabIds::TabHarmonics));
     CHECK (f.knobForTest (1).isVisible());   // TONE
     CHECK (f.knobForTest (2).isVisible());   // LEVEL, beside Measure
     CHECK (f.measureButtonForTest().isVisible());

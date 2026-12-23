@@ -4,6 +4,7 @@
 // uncorrelated, a known Mid/Side ratio, and a band-limited widener.
 #include "doctest.h"
 #include "helpers.h"
+#include "programme.h"
 #include "Post/PostProcessor.h"
 
 #include <atomic>
@@ -328,4 +329,116 @@ TEST_CASE ("Stereo: a reader racing the writer and resets never sees a torn snap
     INFO ("reads " << reads << ", with data " << withData);
     CHECK (bad == 0);
     CHECK (withData > 10);
+}
+
+namespace
+{
+// The width change (Post less Pre) at each published frame, for music
+// through a widener fed `block` samples at a time.
+std::vector<float> widthChanges (int block)
+{
+    P proc;
+    proc.prepareToPlay (scopetest::kSR, block);
+    const int n = (int) (6.0 * scopetest::kSR);
+    const auto mid = scopetest::programme (n, 21, scopetest::kSR), side = scopetest::programme (n, 22, scopetest::kSR);
+    std::vector<float> l ((size_t) n), r (l), wl (l), wr (l), out;
+    for (size_t i = 0; i < l.size(); ++i)
+    {
+        const float s = 0.3f * side[i], t = (float) std::sin (2.0 * PI * 3000.0 * (double) i / scopetest::kSR) * 0.02f;
+        l [i] = mid[i] + s;              r [i] = mid[i] - s;
+        wl[i] = mid[i] + 1.3f * s + t;   wr[i] = mid[i] - 1.3f * s - t;
+    }
+    int frames = 0;
+    for (int at = 0; at + block <= n; at += block)
+    {
+        proc.injectStereoBlock (l.data() + at, r.data() + at, wl.data() + at, wr.data() + at, block);
+        if (proc.stereoFramesPublishedForTest() == frames) continue;
+        frames = proc.stereoFramesPublishedForTest();
+        P::StereoResult res;
+        proc.getStereo (res);
+        out.push_back (res.bbWidthPost - res.bbWidthPre);
+    }
+    return out;
+}
+} // namespace
+
+// Averaged per block, the readouts ran eight times faster at 64 samples than
+// at 512, and jumped about.
+TEST_CASE ("Stereo: the width change reads the same at any buffer size")
+{
+    const auto at512 = widthChanges (512);
+    REQUIRE (at512.size() > 100);
+    for (int block : { 32, 64, 128, 256, 1024, 2048 })
+    {
+        CAPTURE (block);
+        const auto w = widthChanges (block);
+        const size_t n = std::min (w.size(), at512.size());
+        REQUIRE (n + 2 >= at512.size());
+        float worst = 0.0f;
+        for (size_t i = 12; i < n; ++i) worst = std::max (worst, std::abs (w[i] - at512[i]));   // past the first half second
+        CHECK (worst < 0.1f);
+    }
+}
+
+TEST_CASE ("Stereo: a width change takes the same time to show at any sample rate")
+{
+    for (double sr : { 44100.0, 48000.0, 96000.0, 192000.0 })
+    {
+        CAPTURE (sr);
+        P proc;
+        proc.prepareToPlay (sr, 256);
+        std::vector<float> l (256), r (256);
+        long at = 0;
+        // Mid at 1 kHz, side at 1.5 kHz, `side` times its level.
+        auto play = [&] (double seconds, float side)
+        {
+            for (const long end = at + (long) (seconds * sr); at < end;)
+            {
+                for (size_t i = 0; i < l.size(); ++i, ++at)
+                {
+                    const float m = 0.3f * (float) std::sin (2.0 * PI * 1000.0 * (double) at / sr);
+                    const float s = 0.3f * side * (float) std::sin (2.0 * PI * 1500.0 * (double) at / sr);
+                    l[i] = m + s;  r[i] = m - s;
+                }
+                proc.injectStereoBlock (l.data(), r.data(), l.data(), r.data(), (int) l.size());
+            }
+        };
+        play (8.0, 0.1f);
+        play (scope::StereoImage::kBroadbandSeconds, 1.0f);   // -20 dB to 0 dB, for one time constant
+        P::StereoResult res;
+        proc.getStereo (res);
+        const double left = std::exp (-1.0);
+        CHECK (res.bbWidthPost == doctest::Approx (10.0 * std::log10 (0.01 * left + 1.0 - left)).scale (1.0).epsilon (0.12));
+    }
+}
+
+// The average is weighted by energy: a loud passage from the last visit would
+// outweigh a quiet one for seconds.
+TEST_CASE ("Stereo: coming back to the tab, audio from the last visit doesn't weigh on the reading")
+{
+    P proc;
+    proc.prepareToPlay (scopetest::kSR, scopetest::kBlk);
+    proc.setStereoActive (true);
+    auto play = [&] (int samples, double amp, double side)
+    {
+        const auto m = sine (1000.0, amp, scopetest::kBlk), s = sine (1500.0, amp * side, scopetest::kBlk);
+        std::vector<float> l (m), r (m);
+        for (size_t i = 0; i < l.size(); ++i) { l[i] = m[i] + s[i]; r[i] = m[i] - s[i]; }
+        drive (proc, l, r, samples / scopetest::kBlk);
+    };
+    P::StereoResult loud, back;
+    play ((int) scopetest::kSR * 3, 0.5, 0.1);
+    proc.getStereo (loud);
+    proc.setStereoActive (true);     // still showing: nothing starts over
+    play (2 * P::kFftSize, 0.05, 1.0);
+    proc.getStereo (back);
+    CHECK (std::abs (back.bbWidthPost - loud.bbWidthPost) < 1.0f);
+
+    proc.setStereoActive (false);
+    proc.setStereoActive (true);
+    proc.getStereo (back);
+    CHECK (std::abs (back.bbWidthPost - loud.bbWidthPost) < 1.0f);   // the last reading, until new audio
+    play (3 * P::kFftSize, 0.05, 1.0);
+    proc.getStereo (back);
+    CHECK (std::abs (back.bbWidthPost) < 1.5f);                     // side as loud as mid
 }

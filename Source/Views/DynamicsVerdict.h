@@ -24,13 +24,14 @@ struct DynamicsVerdict
     static constexpr float kLevelEdgeDb      = 0.5f;   // output louder or quieter than input
     static constexpr float kLevelMarginDb    = 0.2f;
     // A cut's meaning: firm from kFirmPeakCutDb on peaks, gentle under
-    // kGentleAverageCutDb on average, judged as the sentence shows the cuts.
-    // The sentence rounds them to twice kMeaningMarginDb (ViewTheme), so each
-    // edge sits where the rounded number reaches it; a claim comes back only
-    // kMeaningMarginDb past it (verdict::claimFrom).
+    // kGentleAverageCutDb on average, judged as the sentence shows them:
+    // the peak cut to twice kMeaningMarginDb (ViewTheme), the average to twice
+    // kAverageRoundingDb. So each edge sits where the shown number reaches it;
+    // a claim comes back only kMeaningMarginDb past it (verdict::claimFrom).
     static constexpr float kFirmPeakCutDb      = 6.0f;
     static constexpr float kGentleAverageCutDb = 3.0f;
     static constexpr float kMeaningMarginDb    = 0.25f;
+    static constexpr float kAverageRoundingDb  = 0.05f;
 
     struct Reading
     {
@@ -58,7 +59,7 @@ struct DynamicsVerdict
         v.level      = side (p, was.level, r.levelDb, kLevelEdgeDb, kLevelMarginDb);
         v.firm          = claimFrom  (p, was.firm, r.peakCutDb, kFirmPeakCutDb - kMeaningMarginDb, kMeaningMarginDb);
         v.gentleAverage = claimUnder (p, was.gentleAverage, r.averageCutDb,
-                                      kGentleAverageCutDb - kMeaningMarginDb, kMeaningMarginDb);
+                                      kGentleAverageCutDb - kAverageRoundingDb, kMeaningMarginDb);
         v.primed     = true;
         return v;
     }

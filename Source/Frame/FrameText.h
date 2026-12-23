@@ -168,11 +168,13 @@ struct Verdict
     bool warn = false;             // a result worth acting on: its subline says so in the warning colour
     juce::String next;             // what to do about it, after the supporting line
     help::Topic topic = help::Topic::none;   // what "What does this mean?" explains
+    bool heroInText = false;       // the sentence gives the number too: they change together
 
     bool operator== (const Verdict& o) const
     {
         return text == o.text && heroLabel == o.heroLabel && heroValue == o.heroValue
-            && heroUnit == o.heroUnit && warn == o.warn && next == o.next && topic == o.topic;
+            && heroUnit == o.heroUnit && warn == o.warn && next == o.next && topic == o.topic
+            && heroInText == o.heroInText;
     }
     bool operator!= (const Verdict& o) const { return ! (*this == o); }
 };
@@ -181,7 +183,6 @@ struct HeadlineFacts
 {
     juce::String setupWarning;     // from setupWarning(), or empty
     Monitor monitor;
-    bool isTest = false;           // a TEST tab is showing
     juce::String tabQuestion;      // the showing tab's question
     Verdict verdict;               // the showing tab's verdict and its number
     juce::String delayNote;        // the plugin's delay, once a Pre is found
@@ -262,7 +263,7 @@ inline void putQuestion (Headline& t, const HeadlineFacts& f)
         t.compare = true;
     }
     else
-        t.question = juce::String (f.isTest ? "TEST" : "LISTEN") + dot + f.tabQuestion;
+        t.question = f.tabQuestion;
 }
 
 // The verdict's first clause is the finding; the rest supports it, and

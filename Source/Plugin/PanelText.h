@@ -73,7 +73,7 @@ inline PanelText pre (const PanelFacts& f)
         t.linked = true;
         t.title  = "Linked to the Scope after your plugin";
         t.detail = "Results show in that Scope's window. This one only taps the signal going in "
-                   "and plays test signals when a TEST tab asks for them.";
+                   "and plays test signals when you press Measure there.";
     }
     else
     {
