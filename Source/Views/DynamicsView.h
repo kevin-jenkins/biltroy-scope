@@ -43,6 +43,7 @@ public:
     static constexpr float kGentleAverageCutDb = scope::DynamicsVerdict::kGentleAverageCutDb;
     static juce::String cutMeaning (const scope::DynamicsVerdict& v);
     static juce::String cutMeaning (float averageDb, float peakDb);
+    static juce::String peakCutText (float peakDb, const juce::String& average);
     void reset   ();   // clear all accumulated readings and history (keeps the zoom)
     void resetReadings();   // clear the cut readings only (average, peak hold, now); keeps the waveform
     void openOptionsForTest() { m_options.setOpen (true); }

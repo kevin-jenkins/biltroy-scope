@@ -523,19 +523,28 @@ ViewTheme::Summary DynamicsView::summary() const
     // with matching make-up gain looks like no cut. Say what was measured.
     const auto& r = m_grStats.readings();
     const bool noDrop = ! m_verdict.cuts();
+    const auto average = juce::String (juce::jmax (0.0f, -r.average), 1);   // the big number, and the sentence's
     if (noDrop)
         s = "No drop in level measured  -  make-up gain can hide compression; the Compression test shows it";
     else
-        s = "Turning down about " + ViewTheme::fmtSentenceDb (-r.average) + " dB on average, up to "
-          + ViewTheme::fmtSentenceDb (-r.peakHold) + " dB on peaks";
+        s = "Turning down about " + average + " dB on average, up to " + peakCutText (-r.peakHold, average) + " dB on peaks";
 
     const float delta = r.postDb - r.preDb;
     if (m_verdict.level != 0)
         s << "  -  output is " << ViewTheme::fmtSentenceDb (std::abs (delta)) << " dB "
           << (m_verdict.level > 0 ? "louder" : "quieter");
     if (! noDrop) s << cutMeaning (m_verdict);
-    return ViewTheme::Summary { s, false, "Average cut", juce::String (juce::jmax (0.0f, -r.average), 1), "dB" }
+    const auto summary = ViewTheme::Summary { s, false, "Average cut", average, "dB" }
         .about (noDrop ? help::Topic::dynamicsNoDrop : help::Topic::dynamicsCut);
+    return noDrop ? summary : summary.quotingHero();
+}
+
+// The peak cut for the sentence: rounded as its other levels are, but never
+// under the average beside it, which keeps its tenths.
+juce::String DynamicsView::peakCutText (float peakDb, const juce::String& average)
+{
+    const auto rounded = ViewTheme::fmtSentenceDb (peakDb);
+    return rounded.getFloatValue() >= average.getFloatValue() ? rounded : juce::String (peakDb, 1);
 }
 
 // The verdict's edges for a cut's meaning sit where the sentence's rounded

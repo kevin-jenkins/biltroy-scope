@@ -127,8 +127,9 @@ private:
             m_shown.next  = c.next;
             m_shown.topic = c.topic;
             m_textSinceMs = nowMs;
+            if (c.heroInText) m_shown.heroValue = c.heroValue;
         }
-        refreshHero (c, nowMs);
+        if (! c.heroInText) refreshHero (c, nowMs);   // else only with the sentence, so the two agree
     }
 
     // The hero keeps up while it names the same number and both have one.

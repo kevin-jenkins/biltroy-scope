@@ -171,7 +171,7 @@ void NullView::drawFrame (juce::Graphics& g, const Mapping& m) const
     // since the fitted gain comes from the music.
     m.well.drawTitle (g, { px - 40.0f, py - 16.0f, pw + 40.0f, 13.0f },
                       "What the plugin changed",
-                      "Post minus Pre after matching delay and level (|H - g|), dB relative to Pre");
+                      "what's left after matching delay and level, in dB");
     m.well.drawWell (g);
     drawNote (g);
     g.setFont (m_style.tickFont);

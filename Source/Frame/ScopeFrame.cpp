@@ -598,7 +598,7 @@ void ScopeFrame::syncHeadline()
 text::Verdict ScopeFrame::tabVerdict() const
 {
     const auto& s = m_content.summary();
-    return { s.text, s.heroLabel, s.heroValue, s.heroUnit, s.warn, s.next, s.topic };
+    return { s.text, s.heroLabel, s.heroValue, s.heroUnit, s.warn, s.next, s.topic, s.heroInText };
 }
 
 void ScopeFrame::syncChannelButtons()

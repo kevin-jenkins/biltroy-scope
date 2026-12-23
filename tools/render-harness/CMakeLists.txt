@@ -201,6 +201,7 @@ target_sources(ScopeUiTests PRIVATE
     "${TESTS_DIR}/test_eq_curve_view_ui.cpp"
     "${TESTS_DIR}/test_waveform_view_ui.cpp"
     "${TESTS_DIR}/test_stereo_view_ui.cpp"
+    "${TESTS_DIR}/test_dynamics_view_ui.cpp"
     "${TESTS_DIR}/test_reference_slots_ui.cpp"
     "${TESTS_DIR}/test_snapshot_ui.cpp"
     "${TESTS_DIR}/test_plot_zoom_ui.cpp"

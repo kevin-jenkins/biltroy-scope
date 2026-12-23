@@ -25,7 +25,7 @@ struct DynamicsVerdict
     static constexpr float kLevelMarginDb    = 0.2f;
     // A cut's meaning: firm from kFirmPeakCutDb on peaks, gentle under
     // kGentleAverageCutDb on average, judged as the sentence shows the cuts.
-    // The sentence rounds them to twice kMeaningMarginDb (ViewTheme), so each
+    // The sentence rounds the peak cut to twice kMeaningMarginDb (ViewTheme), so each
     // edge sits where the rounded number reaches it; a claim comes back only
     // kMeaningMarginDb past it (verdict::claimFrom).
     static constexpr float kFirmPeakCutDb      = 6.0f;

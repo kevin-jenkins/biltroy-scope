@@ -168,11 +168,13 @@ struct Verdict
     bool warn = false;             // a result worth acting on: its subline says so in the warning colour
     juce::String next;             // what to do about it, after the supporting line
     help::Topic topic = help::Topic::none;   // what "What does this mean?" explains
+    bool heroInText = false;       // the sentence gives the number too: they change together
 
     bool operator== (const Verdict& o) const
     {
         return text == o.text && heroLabel == o.heroLabel && heroValue == o.heroValue
-            && heroUnit == o.heroUnit && warn == o.warn && next == o.next && topic == o.topic;
+            && heroUnit == o.heroUnit && warn == o.warn && next == o.next && topic == o.topic
+            && heroInText == o.heroInText;
     }
     bool operator!= (const Verdict& o) const { return ! (*this == o); }
 };
