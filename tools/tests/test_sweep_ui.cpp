@@ -346,6 +346,82 @@ TEST_CASE ("Distortion UI: with no delay found yet, the sweep finds one through 
     checkSecondHarmonic (*e);
 }
 
+// Music through a plugin with `before` samples of delay, then Measure, whose
+// latency becomes `after` in the middle of the second cycle (a linear-phase
+// mode switched): the delay follows once two captures agree, and the curve is right.
+static void changeDelayWhileMeasuring (int before, int after)
+{
+    CAPTURE (before);
+    CAPTURE (after);
+    auto p = prepared();
+    auto e = openEditor (*p);
+    e->content().lagTrackerForTest().setWaitForEstimateForTest (true);
+    const int tick = (int) (scopetest::kSR / 60.0);
+    const auto music = scopetest::programme ((int) (10.0 * scopetest::kSR), 154, scopetest::kSR);
+    for (size_t at = (size_t) before; at + (size_t) tick <= music.size(); at += (size_t) tick)
+    {
+        juce::AudioBuffer<float> pre (1, tick), post (1, tick);
+        pre .copyFrom (0, 0, music.data() + at, tick);
+        post.copyFrom (0, 0, music.data() + at - (size_t) before, tick);
+        p->injectProgramBlock (pre, post);
+        e->tickForTest();
+    }
+    REQUIRE (p->getAlignLag() == before);
+
+    e->thdViewForTest().clickLengthForTest (1);
+    measureDistortion (*e);
+    settle (*e);
+    int delay = before, played = 0, moves = 0, lag = before;
+    bool told = false;
+    auto feed = scopetest::feedFor (1);
+    const int cycle = feed.plan.cycleSamples;
+    feed.device = [&] (int at, double)
+    {
+        const int from = (at - delay + cycle) % cycle;   // the cycle, delayed
+        return scopetest::bandLimitedShaper (feed.plan, from, feed.amp, 0.1, 0.0);
+    };
+    uint32_t seen = p->sweepDistortionGeneration(), captures = p->sweepCaptures();
+    for (; played < 8 * cycle; played += tick)
+    {
+        if (played >= cycle + cycle / 2) delay = after;
+        feed.run (*p, tick);
+        if (p->sweepCaptures() != captures)   // analysed as it would be in real time: before the next
+        {
+            captures = p->sweepCaptures();
+            CHECK (waitForCapture (*p, *e, seen));
+            seen = p->sweepDistortionGeneration();
+        }
+        e->tickForTest();
+        if (p->getAlignLag() != lag) { ++moves; lag = p->getAlignLag(); }
+        told = told || e->thdViewForTest().statusForTest().contains (Names::kLiningUp);
+    }
+    CHECK (moves == 1);
+    CHECK (told);
+    CHECK_FALSE (e->thdViewForTest().statusForTest().contains (Names::kLiningUp));   // once it has
+    CHECK (std::abs (lag - after) <= 1);
+    checkSecondHarmonic (*e);
+
+    // Measure off: that delay stays in force until music confirms it.
+    auto& tracker = e->content().lagTrackerForTest();
+    CHECK (tracker.locked());
+    p->setSweepMeasuring (false);
+    juce::AudioBuffer<float> quiet (1, tick);
+    quiet.clear();
+    p->injectProgramBlock (quiet, quiet);
+    e->tickForTest();
+    e->tickForTest();
+    REQUIRE_FALSE (p->isSweepRunning());
+    CHECK (tracker.aligning());
+    CHECK_FALSE (tracker.locked());
+    CHECK (tracker.lagSamples() == lag);
+}
+
+TEST_CASE ("Distortion UI: a plugin whose delay changes a lot while measuring is lined up again")
+{
+    changeDelayWhileMeasuring (64, 7200);   // 150 ms: further than the 2 s sweep looks
+    changeDelayWhileMeasuring (7200, 64);
+}
+
 TEST_CASE ("Distortion UI: the frozen curve and the sweep length survive save and reopen")
 {
     auto a = prepared();

@@ -294,7 +294,7 @@ ViewTheme::Summary NullView::summary() const
         return { "Finding the plugin's delay  -  play music with some movement; the null needs Pre and Post lined up" };
     const auto h = scope::nullHeadline (m_res, m_verdict);
     if (! h.hasDepth) return { h.text };
-    return ViewTheme::Summary { h.text, false, "Null depth", juce::String (juce::roundToInt (h.depthDb)), "dB" }.about (h.topic);
+    return ViewTheme::Summary { h.text, false, "Null depth", juce::String (juce::roundToInt (h.depthDb)), "dB" }.about (h.topic).quotingHero();
 }
 
 //==============================================================================

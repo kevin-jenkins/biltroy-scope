@@ -764,7 +764,7 @@ ViewTheme::Summary SpectrumView::summary() const
     juce::String text = "Tone change:  " + parts.joinIntoString (",  ");
     if (addedText.isNotEmpty())
         text << ";  " << addedText.substring (0, 1).toLowerCase() << addedText.substring (1);
-    return ViewTheme::Summary { text, false, "Biggest change", hero, unit }.about (help::Topic::toneChanged);
+    return ViewTheme::Summary { text, false, "Biggest change", hero, unit }.about (help::Topic::toneChanged).quotingHero();
 }
 
 //==============================================================================

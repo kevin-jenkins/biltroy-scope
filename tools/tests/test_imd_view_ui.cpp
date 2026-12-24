@@ -125,7 +125,7 @@ TEST_CASE ("IMD: a real measurement reads in the view, the headline and its hero
     ImdRig r;
     r.tabs().setHarmonicsShape (scope::ToneSmpte);
     r.tabs().setMeasureActive (true);
-    const double a = 0.01;   // SMPTE: 2·a·A1, A1 = 0.8 of the peak
+    const double a = 0.1;   // SMPTE: 2·a·A1, A1 = 0.8 of the peak
     r.play (2, [a] (float x) { return (float) (x + a * x * x); });
     const double expectedPct = 100.0 * 2.0 * a * 0.8 * std::pow (10.0, r.tabs().toneLevel() / 20.0);
     const auto text = r.imd().imdTextForTest (true);
@@ -135,9 +135,10 @@ TEST_CASE ("IMD: a real measurement reads in the view, the headline and its hero
     CHECK (r.imd().imdTextForTest (false).endsWith (" dB"));                           // the tones alone: float rounding, deep down
 
     const auto sm = r.e->summaryForTest();
-    CHECK (sm.text.contains ("intermodulation (SMPTE)"));
+    CHECK (sm.text == "Adds " + sm.heroValue + " % intermodulation (SMPTE)");   // the big number, to the digit
     CHECK (sm.heroLabel == "IMD");
     CHECK (sm.heroUnit == "%");
+    CHECK (sm.heroInText);   // the sentence gives it too: they change together
 
     // The products' rows: the first pair read, the fourth under the floor.
     const auto rows = r.imd().productRowsForTest();

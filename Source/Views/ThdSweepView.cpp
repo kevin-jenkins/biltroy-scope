@@ -391,7 +391,8 @@ juce::String ThdSweepView::statusText() const
     // capture, goes with it.
     if (m_proc.isSweepMeasuring() && m_running)
         return "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
-             + (notHearingPre() ? juce::String ("  -  ") + Names::kNotHearingPre : juce::String());
+             + (m_proc.isSweepLiningUp() ? juce::String ("  -  ") + Names::kLiningUp
+                : notHearingPre()          ? juce::String ("  -  ") + Names::kNotHearingPre : juce::String());
     if (notHearingPre()) return Names::kNotHearingPre;
     if (m_proc.isSweepMeasuring()) return "Waiting for Pre to play the sweep";
     if (! m_dist.valid)

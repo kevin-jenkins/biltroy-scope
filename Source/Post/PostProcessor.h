@@ -285,6 +285,10 @@ public:
     uint32_t sweepDistortionGeneration () const                   { return m_sweepAnalyser.generation(); }
     void     getSweepDistortion (scope::SweepDistortion& out) const { m_sweepAnalyser.read (out); }
     scope::SweepStatus sweepStatus () const                         { return m_sweepAnalyser.status(); }
+    bool     isSweepLiningUp () const                             { return m_sweepAnalyser.liningUp(); }
+    // The plugin delay the sweep found when it changed under it, if it did
+    // (scope::SweepAnalyser::takeFoundDelay); the editor hands it to lagTracker().
+    scope::SweepAnalyser::FoundDelay takeSweepFoundDelay ()       { return m_sweepAnalyser.takeFoundDelay(); }
     bool     analyseSweepPendingForTest ()                        { return m_sweepAnalyser.analysePending(); }
     // The last capture's Hammerstein kernels (scope::HammersteinKernels),
     // solved to the order set (1 .. 7); a new order solves it again at

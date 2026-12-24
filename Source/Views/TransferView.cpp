@@ -646,7 +646,7 @@ ViewTheme::Summary TransferView::summary() const
     return ViewTheme::Summary { where + "  -  " + ratio + floor + hyst,
                                 false, "Ratio", f.limiting ? juce::String ("Limit") : juce::String (f.ratio, 1),
                                 f.limiting ? "" : ":1" }
-        .about (f.limiting ? help::Topic::compressionLimit : help::Topic::compressionRatio);
+        .about (f.limiting ? help::Topic::compressionLimit : help::Topic::compressionRatio).quotingHero();
 }
 
 // How hard a ratio is, for a mix: gentle under kFirmRatio, firm under

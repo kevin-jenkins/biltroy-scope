@@ -221,7 +221,8 @@ juce::String HammersteinView::statusText() const
     // hint from the last capture; then the hint; then a wait for Pre.
     if (m_proc.isSweepMeasuring() && m_running)
         return "Sweeping  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
-             + (notHearingPre() ? juce::String ("  -  ") + Names::kNotHearingPre : juce::String());
+             + (m_proc.isSweepLiningUp() ? juce::String ("  -  ") + Names::kLiningUp
+                : notHearingPre()          ? juce::String ("  -  ") + Names::kNotHearingPre : juce::String());
     if (notHearingPre()) return Names::kNotHearingPre;
     if (m_proc.isSweepMeasuring()) return "Waiting for Pre to play the sweep";
     if (! m_kernels.valid)

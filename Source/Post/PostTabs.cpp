@@ -659,6 +659,9 @@ void PostTabs::tick()
     const bool stepOn = ! m_proc.isReleased() && m_activeTab == TabEnvelope && m_envelopeView.isMeasureActive();
     m_lagTracker.setStepTone (stepOn ? m_proc.stepToneHz() : 0.0);
     m_lagTracker.setSweepPlaying (m_proc.isSweepRunning());   // a sweep holds a locked delay
+    if (! m_proc.isSweepMeasuring()) m_lagTracker.sweepOver();
+    const auto found = m_proc.takeSweepFoundDelay();   // unless it finds the plugin's has changed
+    m_lagTracker.sweepFound (found.samples, found.sampleRate);
     m_lagTracker.update (feed ? m_cap.pre.getReadPointer (0)  : nullptr,
                          feed ? m_cap.post.getReadPointer (0) : nullptr, feed ? m_cap.n : 0,
                          m_proc.getSampleRate(), m_capReadPos);

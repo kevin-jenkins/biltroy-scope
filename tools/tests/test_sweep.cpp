@@ -258,6 +258,152 @@ TEST_CASE ("Sweep: latency left after alignment is found, and every window follo
     }
 }
 
+// Where one cycle of a looping sweep through `device` (its output for the
+// cycle's sample i), moved by `delay` samples, is found to have strayed.
+static int strayOf (const sw::Plan& p, int delay, const std::function<double (int)>& device)
+{
+    std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
+    for (int i = 0; i < p.cycleSamples; ++i)
+    {
+        pre [(size_t) i] = (float) (0.5 * sw::sample (p, i));
+        post[(size_t) i] = (float) device ((i - delay + p.cycleSamples) % p.cycleSamples);
+    }
+    scope::SweepResult r;
+    scope::SweepEngine::analyseCycle (p, pre, post, r);
+    REQUIRE (r.valid);
+    return r.strayDelay;
+}
+
+TEST_CASE ("Sweep: a delay out of reach is found, later or earlier, at every sweep length")
+{
+    for (const auto& length : sw::kLengths)
+    {
+        const auto p = sw::planFor (scopetest::kSR, length.seconds);
+        const int reach = (int) std::floor (0.5 * -sw::harmonicDelaySamples (p, 2));
+        const auto shaper = [&p] (int i) { return bandLimitedShaper (p, i, 0.5, 0.3, 0.2); };
+        CAPTURE (length.key);
+        for (int delay : { 9000, 11500, -9000, -11500 })   // 188 and 240 ms: past the 4 s sweep's 173 ms
+        {
+            if (std::abs (delay) <= reach) continue;
+            CAPTURE (delay);
+            CHECK (std::abs (strayOf (p, delay, shaper) - delay) <= 1);
+        }
+        for (int delay : { 0, 64, -64, reach - 100, 100 - reach })
+        {
+            CAPTURE (delay);
+            CHECK (strayOf (p, delay, shaper) == 0);   // in reach: the windows follow it
+        }
+    }
+}
+
+TEST_CASE ("Sweep: a delay out of reach is found through heavy distortion")
+{
+    // The moved sound's own H2 (42% of it, a half-wave rectifier's) or H3
+    // (33%, a square's) lands within reach at these delays.
+    struct Case { double seconds, a2, a3; int ms; };
+    for (const auto& c : { Case { 2.0, 1.68, 0.0, 110 }, { 2.0, 1.68, 0.0, 200 }, { 1.0, 1.68, 0.0, 80 },
+                           { 4.0, 1.68, 0.0, 240 }, { 1.0, 0.0, -2.67, 110 }, { 2.0, 0.0, -2.67, 240 } })
+    {
+        CAPTURE (c.seconds);
+        CAPTURE (c.ms);
+        const auto p = sw::planFor (scopetest::kSR, c.seconds);
+        const int delay = c.ms * 48;
+        CHECK (std::abs (strayOf (p, delay, [&] (int i) { return bandLimitedShaper (p, i, 0.5, c.a2, c.a3); }) - delay) <= 1);
+    }
+}
+
+TEST_CASE ("Sweep: a delay out of reach is found through a plugin that cuts the top or the bottom")
+{
+    // All that plays in the gap: the sweep's last (later) or first (earlier) few Hz.
+    for (double sr : { 48000.0, 96000.0 })
+        for (bool lowPass : { true, false })
+            for (int ms : { 150, 240, -150 })
+            {
+                CAPTURE (sr);
+                CAPTURE (lowPass);
+                CAPTURE (ms);
+                const auto p = sw::planFor (sr, 2.0);
+                auto s1 = lowPass ? Biquad::lowPass (sr, 12000.0, 0.7071) : Biquad::highPass (sr, 150.0, 0.7071), s2 = s1;
+                std::vector<double> out ((size_t) p.cycleSamples);
+                for (int i = 0; i < p.cycleSamples; ++i) out[(size_t) i] = s2.process (s1.process (0.5 * sw::sample (p, i)));
+                const int delay = (int) std::lround (ms * 1.0e-3 * sr);
+                const int found = strayOf (p, delay, [&] (int i) { return out[(size_t) i]; });
+                CHECK (std::abs (found - delay) <= 20);   // and the filter's own few samples
+            }
+}
+
+TEST_CASE ("Sweep: what starts with Pre through a low cut is not taken for a delay; a trace of it doesn't hide one")
+{
+    for (double seconds : { 1.0, 2.0 })
+        for (double cutHz : { 10.0, 20.0, 40.0 })
+        {
+            CAPTURE (seconds);
+            CAPTURE (cutHz);
+            const auto p = sw::planFor (scopetest::kSR, seconds);
+            const auto cut = [&p, cutHz] (const std::function<double (int)>& x)
+            {
+                auto hp = Biquad::highPass (p.sampleRate, cutHz, 0.7071);
+                std::vector<double> out ((size_t) p.cycleSamples);
+                for (int i = 0; i < p.cycleSamples; ++i) out[(size_t) i] = hp.process (x (i));
+                return out;
+            };
+            const auto dry = [&p] (int i) { return 0.5 * sw::sample (p, i); };
+            // An echo louder than the direct sound, at a harmonic's spacing.
+            const int h2 = (int) std::lround (-sw::harmonicDelaySamples (p, 2));
+            for (double echo : { 1.3, 2.0, 3.0 })
+            {
+                CAPTURE (echo);
+                const auto out = cut ([&] (int i) { return dry (i) + echo * dry (i - h2); });
+                CHECK (strayOf (p, 0, [&] (int i) { return out[(size_t) i]; }) == 0);
+            }
+            // An octave divider with a tail on it.
+            auto low = cut ([&p] (int i) { return 0.5 * sw::envelope (p, i) * std::sin (0.5 * sw::phase (p, i)); });
+            double tail = 0.0;
+            for (auto& v : low) { tail = std::max (0.9997 * tail, 0.3 * std::abs (v)); v += (tail - 0.3 * std::abs (v)); }
+            CHECK (strayOf (p, 0, [&] (int i) { return low[(size_t) i]; }) == 0);
+            // The sound moved, with -54 dB of it left where it was.
+            CHECK (std::abs (strayOf (p, 0, [&] (int i) { return dry ((i - 7200 + p.cycleSamples) % p.cycleSamples) + 0.002 * dry (i); }) - 7200) <= 1);
+        }
+}
+
+TEST_CASE ("Sweep: a pitch moved with nothing dry is not taken for a delay")
+{
+    // Its phase is the sweep's times the ratio: an octave divider, a fifth
+    // down, and up a fifth or more (cut where it would pass Nyquist).
+    for (double seconds : { 1.0, 2.0, 4.0 })
+        for (double ratio : { 0.5, 2.0 / 3.0, 1.5, 2.5 })
+        {
+            CAPTURE (seconds);
+            CAPTURE (ratio);
+            const auto p = sw::planFor (scopetest::kSR, seconds);
+            CHECK (strayOf (p, 0, [&] (int i)
+            {
+                const double hz = ratio * (sw::phase (p, i + 1) - sw::phase (p, i)) * p.sampleRate / juce::MathConstants<double>::twoPi;
+                return i < 0 || i >= p.sweepSamples || hz > 0.45 * p.sampleRate ? 0.0 : 0.5 * sw::envelope (p, i) * std::sin (ratio * sw::phase (p, i));
+            }) == 0);
+        }
+}
+
+TEST_CASE ("Sweep: what isn't the sound moved is not taken for it")
+{
+    const auto p = sw::planFor (scopetest::kSR, 1.0);
+    // Harmonics alone, H2 the loudest (a rectifier): no fundamental in reach.
+    const auto sweepAt = [&p] (int i) { return 0.5 * sw::sample (p, i); };
+    const auto rectifier = [&p, &sweepAt] (int i) { return bandLimitedShaper (p, i, 0.5, 1.0, 0.0) - sweepAt (i); };
+    CHECK (strayOf (p, 0, rectifier) == 0);
+    CHECK (strayOf (p, 64, rectifier) == 0);
+    const auto cubeOnly = [&p, &sweepAt] (int i) { return bandLimitedShaper (p, i, 0.5, 0.0, 1.0) - (1.0 + 0.75 * 0.25) * sweepAt (i); };
+    CHECK (strayOf (p, 0, cubeOnly) == 0);   // H3 alone
+    // An echo 200 ms on, louder than the direct sound.
+    CHECK (strayOf (p, 0, [&] (int i) { return sweepAt (i) + 2.0 * sweepAt (i - 9600); }) == 0);
+    // A little louder than it, just where the direct sound sits at the echo's H2's place.
+    const int h2 = (int) std::lround (-sw::harmonicDelaySamples (p, 2));
+    CHECK (strayOf (p, 0, [&] (int i) { return sweepAt (i) + 1.3 * sweepAt (i - h2); }) == 0);
+    CHECK (strayOf (p, 0, [&] (int i) { return sweepAt (i) + 3.0 * sweepAt (i - h2); }) == 0);
+    // Nothing at the output.
+    CHECK (strayOf (p, 0, [] (int) { return 0.0; }) == 0);
+}
+
 TEST_CASE ("Sweep: a filter that peaks after its start keeps its own phase")
 {
     // Two 200 Hz low-pass sections (4th order): no latency, but the impulse

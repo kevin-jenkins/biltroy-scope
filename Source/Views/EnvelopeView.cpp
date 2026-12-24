@@ -438,7 +438,7 @@ ViewTheme::Summary EnvelopeView::summary() const
                                         : "about " + juce::String (juce::roundToInt (binMs (t.rel) - kStepDownMs)) + " ms");
     s << "  -  " << juce::String (t.peak, 1) << " dB of gain reduction on the step";
     return ViewTheme::Summary { s, false, "Attack", juce::String (juce::roundToInt (binMs (t.att))), "ms" }
-        .about (help::Topic::attackTimes);
+        .about (help::Topic::attackTimes).quotingHero();
 }
 
 //==============================================================================

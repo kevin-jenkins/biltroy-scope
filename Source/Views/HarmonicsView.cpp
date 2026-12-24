@@ -1291,7 +1291,7 @@ ViewTheme::Summary HarmonicsView::scanSummary() const
         // Nothing under it read clean (a step that couldn't be read, or none at
         // all below the first): it may start lower. By, not from.
         const bool from = ! v.gapBefore && v.lastClean >= 0;
-        return { v.said() + "  -  " + counted, false, from ? "Aliasing from" : "Aliasing by", value, unit };
+        return ViewTheme::Summary { v.said() + "  -  " + counted, false, from ? "Aliasing from" : "Aliasing by", value, unit }.quotingHero();
     }
     if (m_scan.running())
         return { "Scanning for aliasing  -  " + scanStatus() };
@@ -1312,5 +1312,5 @@ ViewTheme::Summary HarmonicsView::scanSummary() const
         return { v.text + "  -  no clean reading of the tone came in time; check that Pre is playing it and your plugin passes it" };
     }
     const auto [value, unit] = hero (steps[(size_t) v.lastClean].hz);
-    return { v.said() + "  -  " + counted, false, "No aliasing up to", value, unit };
+    return ViewTheme::Summary { v.said() + "  -  " + counted, false, "No aliasing up to", value, unit }.quotingHero();
 }
