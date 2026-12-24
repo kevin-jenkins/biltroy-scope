@@ -413,6 +413,37 @@ TEST_CASE ("EQ curve by level: nothing heard at a level says so, and the levels 
     CHECK (eq (*e).readoutForTest (1000.0)[3].endsWith ("---"));   // -30 dBFS: no point
 }
 
+TEST_CASE ("EQ curve by level: a plugin whose delay moved out of reach is lined up again, and the status says so")
+{
+    auto p = prepared();
+    auto e = openPostUi (*p);
+    byLevel (*e);
+    pressMeasure (*e);
+    const auto level = p->lastCommandForTest().testToneLevelDb;
+    const auto plan = scopetest::feedFor (0).plan;
+    const Device late = [&plan] (int at, double, double amp)   // by 100 ms: the 1 s sweep looks 35 ms away
+    {
+        return amp * scope::sweep::sample (plan, (at - 4800 + plan.cycleSamples) % plan.cycleSamples);
+    };
+    auto feed = scopetest::feedFor (0);
+    feed.amp = std::pow (10.0, level / 20.0);
+    feed.device = [&] (int at, double x) { return late (at, x, feed.amp); };
+    for (int k = 0; k < 2; ++k)
+    {
+        const auto before = p->sweepDistortionGeneration();
+        feed.run (*p, plan.cycleSamples);
+        scopetest::waitUntil ([&] { return p->sweepDistortionGeneration() != before; }, [] { runTimer (20); });
+        REQUIRE (p->sweepDistortionGeneration() != before);
+    }
+    CHECK (eq (*e).statusForTest().contains (Names::kLiningUp));
+    CHECK (eq (*e).statusForTest().contains ("0 of 3"));
+    CHECK (p->lastCommandForTest().testToneLevelDb == level);   // and that level plays again
+
+    // Not carried over to the Distortion tab.
+    p->setDriveFamilyOn (false);
+    CHECK_FALSE (p->isSweepLiningUp());
+}
+
 TEST_CASE ("EQ curve by level: a level-only change, as a compressor's, is the overall level changing, not the tone")
 {
     auto p = prepared();

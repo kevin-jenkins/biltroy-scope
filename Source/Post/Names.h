@@ -26,6 +26,7 @@ namespace Names
     inline constexpr const char* kPressMeasure = "Press Measure (bottom right)";
     // A sweep capture with no fundamental clear of the noise: the routing is wrong.
     inline constexpr const char* kNotHearingPre = "Post isn't hearing Pre's sweep - check the routing (Pre before the plugin, Post after it, on the same track)";
+    inline constexpr const char* kLiningUp     = "The plugin's delay changed: lining up again";
     inline constexpr const char* kStartTone    = "Press Measure (bottom right)";
     inline constexpr const char* kStartToneNow = "Press Measure";
     inline constexpr const char* kOscIdle      = "Play some audio";

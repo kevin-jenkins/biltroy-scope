@@ -329,6 +329,7 @@ A measured delay of 10 ms or more reads *lined up for x ms, normal for external 
 **THD vs frequency** — total harmonic distortion measured from one fast sine sweep that Pre plays at the dock's **LEVEL**. It is drawn from 20 Hz to a quarter of the sample rate, with **H2** and **H3** underneath. Shows how a plugin's distortion changes with frequency (e.g. more harmonic generation in the lows from tape/tube emulations), plotted log-log over three decades that follow the reading (e.g. 0.01–10% for a saturator, 0.001–1% for a clean EQ).
 
 - **1 s · 2 s · 4 s** sets the sweep's length: the longer ones read lower harmonics at the bottom and average more noise away.
+- If your plugin's delay changes a lot while it measures (a linear-phase mode switched on), Scope finds the new delay from the sweep, up to 250 ms, and leaves out the sweeps it couldn't line up. A plugin with a lot of noise of its own can hide the change; if the curve looks wrong after one, stop Measure and play music for a few seconds.
 - Each sweep measures its own noise floor, hum included, drawn dashed. A harmonic less than 10 dB above it reads `<fl`. If Post hears mostly noise, because it isn't receiving Pre's sweep, the tab says to check the routing.
 - Above about a tenth of the sample rate the top harmonics pass the highest frequency the sweep can read, so THD counts fewer of them; the cursor readout says which (for example *THD (H2-H3)*).
 - Cursor readout shows **frequency → THD, H2 and H3**; **+ Store curve** for A/B comparison.

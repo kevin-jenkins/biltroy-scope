@@ -1189,6 +1189,7 @@ juce::String LinearView::levelStatus() const
           : juce::String ("Waiting for Pre to play the sweep");
     if (m_measureActive || (got > 0 && got < n))
         s << (s.isEmpty() ? "" : "  -  ") << got << " of " << n << " levels read";
+    if (m_measureActive && m_proc.isSweepLiningUp()) s << "\n" << Names::kLiningUp;
     juce::StringArray quiet;
     for (const auto& c : m_family.curves)
         if (c.valid && ! c.heard) quiet.add (levelName (c.levelDb));

@@ -641,7 +641,7 @@ void PostProcessor::pushSweepBlock (const AnaBlock& in)
     const int64_t firstAligned = m_align.firstAligned (in.numSmp, in.alignLag);
     const bool    real = ! m_align.staleWithin (firstAligned, firstAligned + measN - 1);
     const int64_t pos  = ((int64_t) m_preIn.dynEnvPos + in.preOffset - in.alignLag) % cycle;
-    m_sweep.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (int) ((pos + cycle) % cycle), real);
+    m_sweep.push (m_anaPreAligned.data(), m_anaPost.data(), measN, (int) ((pos + cycle) % cycle), real, in.alignLag);
 }
 
 scope::CmdBlock PostProcessor::withSweepCommand (scope::CmdBlock c) const

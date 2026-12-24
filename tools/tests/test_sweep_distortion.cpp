@@ -295,6 +295,89 @@ TEST_CASE ("Sweep analyser: each new capture is analysed once and published")
     CHECK_FALSE (a.analysePending());                 // and it isn't analysed again
 }
 
+TEST_CASE ("Sweep analyser: a capture out of alignment's reach gives the delay, and is neither published nor filed")
+{
+    constexpr int kLag = 100, kMoved = 9000;   // recorded aligned by kLag; the sound is kMoved later
+    scope::SweepEngine e;
+    e.prepare (scopetest::kSR);
+    e.setLength (0);
+    scope::SweepAnalyser a (e);
+    const auto p = e.plan();
+    const auto push = [&] (int delay, int lag)
+    {
+        std::vector<float> pre ((size_t) p.cycleSamples), post ((size_t) p.cycleSamples);
+        for (int i = 0; i < p.cycleSamples; ++i)
+        {
+            pre [(size_t) i] = (float) (0.5 * scope::sweep::sample (p, i));
+            post[(size_t) i] = (float) (0.5 * scope::sweep::sample (p, (i - delay + p.cycleSamples) % p.cycleSamples));
+        }
+        e.push (pre.data(), post.data(), p.cycleSamples, 0, true, lag);
+        return a.analysePending();
+    };
+    scope::SweepDistortion d;
+    const int found = kLag + kMoved;
+    CHECK (push (kMoved, kLag));
+    CHECK (a.takeFoundDelay().samples == -1);   // one capture proves nothing
+    CHECK (push (kMoved + 480, kLag));          // and two that disagree aren't a delay: read as it stands
+    CHECK (a.takeFoundDelay().samples == -1);
+    a.read (d);
+    CHECK (d.valid);
+    const auto before = d.capture;
+    CHECK (push (0, kLag));                     // in reach: starts over
+    CHECK (push (kMoved, kLag));
+    CHECK (a.takeFoundDelay().samples == -1);
+    CHECK (push (kMoved - 50, kLag + 50));      // the same delay, by another alignment
+    const auto delay = a.takeFoundDelay();
+    CHECK (std::abs (delay.samples - found) <= 1);
+    CHECK (delay.sampleRate == scopetest::kSR);
+    CHECK (a.takeFoundDelay().samples == -1);   // once
+    CHECK (a.liningUp());
+    CHECK (a.generation() == 5u);
+    a.read (d);
+    CHECK (d.capture == before + 1);            // the one in reach
+    CHECK (push (0, found));
+    CHECK_FALSE (a.liningUp());                 // read by the new delay
+    CHECK (push (kMoved, kLag));
+    CHECK (push (kMoved, kLag));
+    CHECK (a.liningUp());
+    CHECK (push (kMoved + 480, kLag));          // read as it stands: no longer said
+    CHECK_FALSE (a.liningUp());
+    CHECK (a.takeFoundDelay().samples > 0);
+    CHECK (push (0, found));
+    CHECK (push (kMoved, kLag));
+    a.clearStatus();                            // a new measurement
+    CHECK (push (kMoved, kLag));
+    CHECK (a.takeFoundDelay().samples == -1);   // starts the count over
+    CHECK (push (0, found));
+
+    // By level: not filed, so the same level is played again.
+    a.setDriveFamilyOn (true);
+    const auto filed = a.driveGeneration();
+    CHECK (push (kMoved, kLag));
+    CHECK (push (kMoved, kLag));
+    CHECK (a.driveGeneration() == filed);
+    CHECK (a.takeFoundDelay().samples > 0);
+    a.setDriveFamilyOn (false);
+
+    // Past what the tracker can hold, or before Pre: no delay to give, and
+    // read as it was.
+    for (int n = 0; n < 2; ++n)
+    {
+        CHECK (push (kMoved, 6000));
+        CHECK (a.takeFoundDelay().samples == -1);
+    }
+    for (int n = 0; n < 2; ++n)
+    {
+        CHECK (push (-kMoved, kLag));
+        CHECK (a.takeFoundDelay().samples == -1);
+    }
+
+    CHECK (push (0, kLag));
+    a.read (d);
+    CHECK (d.valid);
+    CHECK (a.takeFoundDelay().samples == -1);
+}
+
 TEST_CASE ("Sweep analyser: a capture Post heard nothing of keeps the last good kernels")
 {
     // Pre plays the sweep but Post hears nothing (a muted insert): THD says

@@ -29,6 +29,7 @@
 #include "Analysis.h"
 #include "SweepPlan.h"
 #include "SweepFloor.h"
+#include "SweepStray.h"
 #include "Dsp/Constants.h"
 #include "Dsp/InvalidOutput.h"
 
@@ -65,6 +66,8 @@ struct SweepResult
     uint32_t capture = 0;           // which capture it is (SweepEngine::captures())
     uint32_t epoch   = 0;           // the recording epoch its cycle began in (SweepEngine::newEpoch)
     int      delaySamples = 0;      // where the linear response peaks, from Pre's alignment (windows only)
+    int      strayDelay = 0;        // where it is instead, when out of the windows' reach (SweepStray.h): the curves are wrong
+    int      alignLag = 0;          // the delay Pre was aligned by while it was recorded
     // The sweep's peak in Pre's capture, dBFS: the level Pre played it at,
     // read from what it played (the by-level response files each capture by it).
     double   preLevelDb = -200.0;
@@ -135,8 +138,10 @@ public:
     // Audio thread: `n` samples of aligned Pre and Post whose first sample
     // sits at `cyclePos` in Pre's cycle. `valid` false: some of this Pre is
     // not real (a missed block), and the capture under way is dropped. A
-    // capture starts at position 0 and ends with the cycle.
-    void push (const float* pre, const float* post, int n, int cyclePos, bool valid)
+    // capture starts at position 0 and ends with the cycle. `alignLag`: the
+    // delay Pre is aligned by; one that changes moves cyclePos, so a whole
+    // capture has only one.
+    void push (const float* pre, const float* post, int n, int cyclePos, bool valid, int alignLag = 0)
     {
         const int cycle = m_cycle.load();
         if (pre == nullptr || post == nullptr || cycle <= 0 || cycle > (int) m_recPre.size()) return;
@@ -147,7 +152,7 @@ public:
         for (int i = 0; i < n; ++i)
         {
             const int p = (cyclePos + i) % cycle;
-            if (p == 0) { m_recording = valid; m_next = 0; m_recordEpoch = m_epoch; }
+            if (p == 0) { m_recording = valid; m_next = 0; m_recordEpoch = m_epoch; m_recordLag = alignLag; }
             if (! m_recording || p != m_next) { m_recording = false; continue; }
             // NaN, Inf or a runaway level from the plugin: the cycle is
             // dropped, never analysed into the result or filed.
@@ -189,18 +194,21 @@ public:
         std::vector<float> pre, post;
         sweep::Plan plan;
         uint32_t capture = 0, epoch = 0;
+        int alignLag = 0;
         {
             const juce::ScopedLock sl (m_lock);
             if (! m_readyPlan.valid) return false;
             plan = m_readyPlan;
             capture = m_readyCapture;
             epoch = m_readyEpoch;
+            alignLag = m_readyLag;
             pre .assign (m_readyPre .begin(), m_readyPre .begin() + plan.cycleSamples);
             post.assign (m_readyPost.begin(), m_readyPost.begin() + plan.cycleSamples);
         }
         analyseCycle (plan, pre, post, out);
         out.capture = capture;
         out.epoch = epoch;
+        out.alignLag = alignLag;
         return out.valid;
     }
 
@@ -219,6 +227,7 @@ public:
         const auto h = deconvolve (plan, pre, post);
         if (h.empty()) return;
         out.delaySamples = peakDelay (plan, h);
+        out.strayDelay   = sweepstray::strayDelay (plan, h, post, peakReach (plan));
         makeGrid (plan, out);
         const auto noise = sweepfloor::estimate (plan, h, out.delaySamples, harmonicSpan (plan, 2, 0).len);
         linearResponse (plan, h, out.delaySamples, noise, out);
@@ -241,6 +250,7 @@ private:
         m_readyPlan = m_plan;
         m_readyCapture = ++m_captures;
         m_readyEpoch = m_recordEpoch;
+        m_readyLag = m_recordLag;
     }
 
     static void fft (std::vector<double>& re, std::vector<double>& im) { analysis::fftInPlace (re, im); }
@@ -309,12 +319,14 @@ private:
         return hr;
     }
 
+    static int peakReach (const sweep::Plan& p) { return (int) std::floor (0.5 * -sweep::harmonicDelaySamples (p, 2)); }
+
     // Where the linear response peaks: within half way to H2 either side of
     // where alignment put it (0).
     static int peakDelay (const sweep::Plan& p, const std::vector<double>& h)
     {
         const int M = (int) h.size();
-        const int reach = (int) std::floor (0.5 * -sweep::harmonicDelaySamples (p, 2));
+        const int reach = peakReach (p);
         int best = 0;
         for (int t = -reach; t <= reach; ++t)
             if (std::abs (h[(size_t) ((t + M) % M)]) > std::abs (h[(size_t) ((best + M) % M)])) best = t;
@@ -451,12 +463,14 @@ private:
     bool              m_recording = false;
     int               m_next = 0;
     uint32_t          m_epoch = 0, m_recordEpoch = 0;   // the epoch seen, and the one the cycle began in
+    int               m_recordLag = 0;         // the alignment the cycle is recorded with
     std::atomic<float> m_progress { 0.0f };
     // The last finished cycle (m_lock).
     std::vector<float> m_readyPre, m_readyPost;
     sweep::Plan       m_readyPlan;
     uint32_t          m_readyCapture = 0;
     uint32_t          m_readyEpoch = 0;
+    int               m_readyLag = 0;
     std::atomic<uint32_t> m_captures { 0 };
     mutable juce::CriticalSection m_lock;
 };

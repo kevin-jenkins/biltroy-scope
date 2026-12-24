@@ -39,6 +39,7 @@
 #include <mutex>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace scope
@@ -123,7 +124,8 @@ namespace scope
         // each time; each new answer would move the alignment and drop the
         // sweep's capture under way, so none would finish. While it plays,
         // a locked delay stays and nothing is estimated: the sweep finds the
-        // last fraction of a period itself, from the capture. With none
+        // last fraction of a period itself, from the capture, and a change
+        // too large for that comes back through sweepFound(). With none
         // locked (no music heard yet, or the window reopened on a chain that
         // may have changed), the sweep is estimated from until one locks:
         // that one is close enough for the sweep, and moving to it drops at
@@ -136,6 +138,27 @@ namespace scope
             m_sweepPlaying = playing;
             m_sweepTail = playing ? SweepTail::none : SweepTail::thisCapture;
             forgetHeard();
+        }
+        // Message thread: the measurement is over, not just waiting for Pre
+        // to take a new length. A delay the sweep itself found stays in
+        // force, but music has the last word.
+        void sweepOver()
+        {
+            if (! m_sweepPlaying && std::exchange (m_fromSweep, false)) reconfirm();
+        }
+
+        // Message thread: the delay the sweep itself found (>= 0; negative:
+        // none), when the chain's latency changed by more than the sweep
+        // looks for (SweepStray.h). It replaces the held one, whose history
+        // is the old chain's, and holds as that did. Only while the sweep
+        // plays, at the rate it was found at; see sweepOver() for after it.
+        void sweepFound (int lag, double sampleRate)
+        {
+            if (lag < 0 || ! m_sweepPlaying || sampleRate != m_sr || (m_locked && lag == m_lag)) return;
+            forgetHeard();
+            m_hold = analysis::LagHold (m_sr);
+            apply (lag);
+            m_fromSweep = true;
         }
 
         int  lagSamples() const { return m_lag; }
@@ -307,6 +330,7 @@ namespace scope
         double   m_jobSr = 0.0, m_jobToneHz = 0.0;
         double   m_stepToneHz = 0.0;        // message thread
         bool     m_sweepPlaying = false;    // message thread: setSweepPlaying
+        bool     m_fromSweep = false;       // message thread: the lag is the one sweepFound() gave
         enum class SweepTail { none, thisCapture, maxLag };
         SweepTail m_sweepTail = SweepTail::none;   // dropSweepTail
         int       m_tailLeft  = 0;                 // samples still to drop

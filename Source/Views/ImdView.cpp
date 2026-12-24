@@ -323,7 +323,7 @@ ViewTheme::Summary ImdView::summary() const
             .about (help::Topic::imdClean);
     }
     const auto hero = heroThd ((float) r.pct());
-    return ViewTheme::Summary { "Adds " + postText() + " intermodulation (" + name + ")", false, "IMD", hero.value, hero.unit }
+    return ViewTheme::Summary { "Adds " + hero.value + " " + hero.unit + " intermodulation (" + name + ")", false, "IMD", hero.value, hero.unit }
         .about (help::Topic::imdAdds).quotingHero();
 }
 

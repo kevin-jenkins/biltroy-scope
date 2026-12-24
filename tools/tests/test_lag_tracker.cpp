@@ -316,6 +316,37 @@ TEST_CASE ("LagTracker: a sweep with no delay locked finds one close enough for 
     CHECK (moves == 0);   // locked once, then held
 }
 
+TEST_CASE ("LagTracker: the delay a sweep finds replaces the held one, only while it plays")
+{
+    Feed f (64, 10.0);
+    f.t.setWaitForEstimateForTest (true);
+    f.lockOn();
+    REQUIRE (f.t.lagSamples() == 64);
+    f.t.sweepFound (7200, scopetest::kSR);
+    CHECK (f.t.lagSamples() == 64);   // no sweep playing: music finds it
+
+    f.t.setSweepPlaying (true);
+    f.t.sweepFound (-1, scopetest::kSR);       // none found
+    f.t.sweepFound (7200, 2.0 * scopetest::kSR);   // at another rate
+    CHECK (f.t.lagSamples() == 64);
+    f.t.sweepFound (7200, scopetest::kSR);
+    CHECK (f.t.locked());
+    CHECK (f.t.lagSamples() == 7200);
+    feedSweep (f, 7200, 2, 1, [&] { CHECK (f.t.lagSamples() == 7200); });   // and holds
+
+    // The chain is still the old one here, so music brings its delay back.
+    f.t.setSweepPlaying (false);
+    CHECK (f.t.aligning());
+    CHECK (f.t.locked());             // waiting for Pre to take a new length
+    f.t.sweepOver();
+    CHECK (f.t.aligning());
+    CHECK_FALSE (f.t.locked());       // in force, but music has the last word
+    f.t.sweepFound (300, scopetest::kSR);
+    CHECK (f.t.lagSamples() == 7200);
+    for (int i = 0; i < 600 && f.t.lagSamples() != 64; ++i) f.tick();
+    CHECK (f.t.lagSamples() == 64);
+}
+
 TEST_CASE ("LagTracker: an estimate under way when the sweep starts is dropped")
 {
     Feed f (64, 10.0);
