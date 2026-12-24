@@ -324,7 +324,7 @@ ViewTheme::Summary ImdView::summary() const
     }
     const auto hero = heroThd ((float) r.pct());
     return ViewTheme::Summary { "Adds " + postText() + " intermodulation (" + name + ")", false, "IMD", hero.value, hero.unit }
-        .about (help::Topic::imdAdds);
+        .about (help::Topic::imdAdds).quotingHero();
 }
 
 void ImdView::paint (juce::Graphics& g)

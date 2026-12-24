@@ -288,6 +288,7 @@ TEST_CASE ("Attack/Rel: the verdict keeps its readings and adds the cut")
     CHECK (s.text == "Grabs in about 8 ms,  lets go in about 140 ms  -  8.0 dB of gain reduction on the step");
     CHECK (s.heroLabel == "Attack");
     CHECK (s.heroValue == "8");
+    CHECK (s.heroInText);   // the sentence gives it too: they change together
     CHECK (s.heroUnit == "ms");
     // A release too slow to finish by the end of the second.
     r.v->setResultForTest (envResult (8.0f, 8.0f, 2000.0f));

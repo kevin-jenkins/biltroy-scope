@@ -6,6 +6,7 @@
 #include "Post/PostProcessor.h"
 #include "Views/SpectrumView.h"
 #include "post_ui.h"
+#include "view_rig.h"
 
 #include <algorithm>
 #include <cmath>
@@ -463,4 +464,35 @@ TEST_CASE ("Tone tab in Scope's window: the hairline's pill carries no arrow bes
         CHECK_FALSE (pill.text.contains (up));
         CHECK_FALSE (pill.text.contains (juce::CharPointer_UTF8 ("\xe2\x86\x93")));
     }
+}
+
+TEST_CASE ("Tone tab in Scope's window: the headline's band and the big number stay equal as the change drifts")
+{
+    scopetest::PostRig r;
+    auto& f = r.frame();
+    auto& tabs = f.contentForTest();
+    double nowMs = 0.0;
+    f.setHeadlineClockForTest ([&nowMs] { return nowMs; });
+    tabs.switchTab (PostTabs::TabSpectrum);
+    juce::StringArray heroes;
+    for (int i = 0; i < 600; ++i, nowMs += 1000.0 / 60.0)
+    {
+        tabs.spectrumView().setToneBandsForTest ({ 0.0f, 0.2f, 3.0f + 0.01f * (float) i });
+        tabs.refreshHeadlineForTest();   // a tick would read the processor's spectra over it
+        f.syncHeadlineForTest();
+        const auto t = f.headlineText();
+        if (! t.finding.startsWith ("Tone change")) continue;   // the first verdict settling
+        CHECK (t.finding == "Tone change:  Highs " + t.heroValue + " dB");
+        heroes.addIfNotAlreadyThere (t.heroValue);
+    }
+    CHECK (heroes.size() >= 6);
+}
+
+TEST_CASE ("Tone view: with no real change, the big number isn't tied to a sentence that gives none")
+{
+    auto proc = preparedProc();
+    SpectrumView view (*proc);
+    view.setToneBandsForTest ({ 0.1f, 0.2f, 0.3f });
+    CHECK (view.summary().text.startsWith ("No real change"));
+    CHECK_FALSE (view.summary().heroInText);
 }

@@ -573,6 +573,7 @@ TEST_CASE ("EQ curve: one curve that follows its input still reads as a curve on
     r.feedTo (LinearView::kSettleFrames, Out::Follows);
     const auto s = r.e->summaryForTest();
     CHECK (s.text.startsWith ("Cuts up to 6.0 dB"));   // Post is Pre at half level
+    CHECK (s.heroInText);   // the sentence gives it too: they change together
     CHECK_FALSE (s.warn);
     CHECK (s.heroLabel == "Biggest cut");
     CHECK (r.eq().messageForTest().isEmpty());
@@ -701,6 +702,7 @@ TEST_CASE ("EQ curve: the hero's label never contradicts its sign, whichever sid
     CAPTURE (s.text);
     CHECK (s.heroLabel == "Biggest boost");
     CHECK (s.heroValue == "+0.3");
+    CHECK_FALSE (s.heroInText);   // "flat": the sentence gives no reading
     v.setFlatForTest (-0.3f, 0.0f);
     s = v.summary();
     CHECK (s.heroLabel == "Biggest cut");

@@ -104,6 +104,7 @@ TEST_CASE ("Alias scan in Scope's window: Measure plays the steps, and the panel
     CHECK (sum.text.startsWith ("Aliasing starts at 1.0 kHz, audible from 794 Hz"));
     CHECK (sum.heroLabel == "Aliasing from");
     CHECK (sum.heroValue == "1.0");
+    CHECK (sum.heroInText);   // the sentence gives it too: they change together
     CHECK (sum.heroUnit == "kHz");
     // It draws.
     const auto img = r.e->createComponentSnapshot (r.e->getLocalBounds());
@@ -145,6 +146,7 @@ TEST_CASE ("Alias scan in Scope's window: a clean plugin reads no aliasing up to
     CHECK (r.view().scanVerdict() == "No aliasing found up to 13 kHz");
     CHECK (r.view().summary().heroLabel == "No aliasing up to");
     CHECK (r.view().summary().heroValue == "13");
+    CHECK (r.view().summary().heroInText);   // the sentence gives it too: they change together
 }
 
 TEST_CASE ("Alias scan in Scope's window: saved with the project, the scan and its verdict come back")

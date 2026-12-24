@@ -81,6 +81,7 @@ TEST_CASE ("Null tab: the headline states an identical null in words and as the 
     CHECK (s.text == "Nulls to -132 dB  -  Post is identical to Pre");
     CHECK (s.heroLabel == "Null depth");
     CHECK (s.heroValue == "-132");
+    CHECK (s.heroInText);   // the sentence gives it too: they change together
     CHECK (s.heroUnit == "dB");
 }
 

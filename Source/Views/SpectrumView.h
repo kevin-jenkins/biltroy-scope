@@ -112,6 +112,14 @@ public:
         ++m_frameGen;   // a new frame, as update() reads one
         repaint();
     }
+    // Test seam: past the warm-up, the headline's bands as given: each one's change in dB.
+    void setToneBandsForTest (std::array<float, 3> changesDb)
+    {
+        m_activity.setWarmedUpForTest();
+        m_toneBands = {{ { "Lows" }, { "Mids" }, { "Highs" } }};
+        for (size_t i = 0; i < m_toneBands.size(); ++i) { m_toneBands[i].valid = true; m_toneBands[i].changeDb = changesDb[i]; }
+        m_toneVerdict = scope::ToneVerdict::next (m_toneVerdict, m_toneBands);
+    }
     // Test seam: the long-term average lines shown or hidden.
     void showAverageForTest (bool b) { m_showAvg = b; repaint(); }
 

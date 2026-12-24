@@ -138,6 +138,7 @@ TEST_CASE ("IMD: a real measurement reads in the view, the headline and its hero
     CHECK (sm.text.contains ("intermodulation (SMPTE)"));
     CHECK (sm.heroLabel == "IMD");
     CHECK (sm.heroUnit == "%");
+    CHECK (sm.heroInText);   // the sentence gives it too: they change together
 
     // The products' rows: the first pair read, the fourth under the floor.
     const auto rows = r.imd().productRowsForTest();

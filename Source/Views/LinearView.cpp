@@ -1015,8 +1015,9 @@ ViewTheme::Summary LinearView::summary() const
     bool shaped = false;   // a curve the sentence says boosts or cuts
     for (int i = 0; i < nCurves; ++i)
         shaped = shaped || m_verdict.boosts[(size_t) i] || m_verdict.cuts[(size_t) i];
-    return ViewTheme::Summary { s, false, isBoost ? "Biggest boost" : "Biggest cut", ViewTheme::fmtSigned (best), "dB" }
+    const auto summary = ViewTheme::Summary { s, false, isBoost ? "Biggest boost" : "Biggest cut", ViewTheme::fmtSigned (best), "dB" }
         .about (shaped ? help::Topic::eqShape : unmeasured ? help::Topic::none : help::Topic::eqFlat);
+    return shaped ? summary.quotingHero() : summary;   // a flat curve's sentence gives no reading
 }
 
 //==============================================================================

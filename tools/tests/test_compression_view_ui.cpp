@@ -135,6 +135,7 @@ TEST_CASE ("Compression: the finding names the knee and ratio, and hysteresis wh
     auto s = v.summary();
     CHECK (s.text == "Starts compressing near -19 dB  -  ratio about 4.0:1, firm");
     CHECK (s.heroValue == "4.0");
+    CHECK (s.heroInText);   // the sentence gives it too: they change together
     CHECK (s.heroUnit == ":1");
 
     P::TransferResult flat {};
