@@ -48,6 +48,15 @@ The script also builds RenderHarness and ScopeShots and runs a quick
 ScopeShots smoke test: two screenshots on generated music, checked for their
 size.
 
+## The Audio Unit in a host (macOS)
+
+The suites show that Scope reports a change to a setting no parameter carries, such as Match.
+`tools/au-check/run.sh "<path>/Biltroy Scope.component"` shows that the report gets through JUCE's
+AU wrapper to a host. It loads the built bundle, opens Scope's window, presses Match, and checks
+what a host is told, the present preset, that the settings survive a save and a restore, and that
+loading a project isn't reported as an edit. The bundle needn't be installed. CI runs it in **macOS unit tests** and on the installed AU in **macOS
+release**. What Logic and GarageBand then do, such as asking to save, still has to be checked in them.
+
 ## Proving a view refactor moved no pixel (view_dump.py)
 
 A refactor of a view's drawing should change no pixel, and ScopeShots can't show that: its

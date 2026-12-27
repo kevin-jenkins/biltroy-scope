@@ -203,7 +203,7 @@ private:
     PostTabs::TestPanel       m_panel;              // what the active tab put in the dock
     MeasureButton             m_measureBtn;
     ChannelChip               m_channel;
-    juce::TextButton          m_bypassBtn { "Bypass" }, m_matchBtn { "Match" };
+    juce::TextButton          m_bypassBtn { "Bypass" }, m_matchBtn { "Match" };   // tools/au-check finds "Match" by its name
     juce::String              m_matchText;      // the readout beside Match
     juce::String              m_shownQuestion;  // the question line as last painted
     SnapshotButton            m_snapBtn;
