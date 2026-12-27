@@ -33,6 +33,7 @@ namespace
 {
 constexpr double kWaitSeconds   = 10.0;   // the most a check waits for something to happen
 constexpr double kSettleSeconds = 1.0;    // long enough for a wrong report to show up
+constexpr double kSteadySeconds = 0.3;    // three times as long as the window takes to save its own state
 constexpr double kPumpSeconds   = 0.02;
 constexpr int    kMaxViewDepth  = 12;
 
@@ -41,6 +42,7 @@ constexpr SInt32 kEditedPresetNumber = 0;    // Scope's one program, the wrapper
 
 NSString* const kEditsParamName = @"Settings edits";   // Source/Plugin/ProjectEdits.h
 NSString* const kPresetName     = @"Untitled";         // BiltroyScopeProcessor::kProgramName
+NSString* const kUserPresetName = @"AU check";         // one a user might give
 NSString* const kPressedButton  = @"Match";
 NSString* const kStateKey       = @"jucePluginState";  // where JUCE's wrapper keeps the plugin's state
 NSString* const kPresetNameKey  = @kAUPresetNameKey;
@@ -335,17 +337,40 @@ NSDictionary* withScopeState (NSDictionary* info, NSData* state)
     return d;
 }
 
+// What the host would save once Scope's state has stopped changing: a new
+// window saves its own part of it a moment after it opens.
+NSDictionary* steadyClassInfo (const Unit& unit)
+{
+    NSDictionary* last = nil;
+    const bool steady = pumpUntil ([&]
+    {
+        NSDictionary* now = unit.classInfo();
+        const bool same = [now[kStateKey] isEqual: last[kStateKey]];
+        last = now;
+        if (! same) pump (kSteadySeconds);
+        return same;
+    });
+    require (steady, "Scope's state never stopped changing");
+    return last;
+}
+
 //==============================================================================
 // The checks
 
-// An edit makes the present preset number 0. A loaded one has number -1, and
-// that is what shows here: JUCE's wrapper mutes parameter events during a load.
-void checkLoadIsNoEdit (Unit& unit)
+// No edit since the last load. An edit makes the present preset number 0 as
+// well as moving the edits parameter; both are looked at, as JUCE's wrapper
+// mutes parameter events while it loads a state.
+bool sawNoEdit (const Unit& unit, const HostEars& ears)
 {
-    std::printf ("Loading a project\n");
-    unit.setClassInfo (withScopeState (unit.classInfo(), postRoleState()));
+    return ears.begins == 0 && ears.values == 0 && unit.presentPreset().number == kLoadedPresetNumber;
+}
+
+void checkLoadIsNoEdit (Unit& unit, HostEars& ears, NSDictionary* project, const char* what)
+{
+    ears.forget();
+    unit.setClassInfo (project);
     pump (kSettleSeconds);
-    check (unit.presentPreset().number == kLoadedPresetNumber, "a loaded state is not reported as an edit");
+    check (sawNoEdit (unit, ears), what);
 }
 
 void pressMatch (NSView* view)
@@ -356,13 +381,8 @@ void pressMatch (NSView* view)
     require ([match accessibilityPerformPress], "Match can't be pressed");
 }
 
-void checkEditIsReported (Unit& unit, HostEars& ears, NSView* view)
+void checkEditIsReported (const Unit& unit, HostEars& ears, NSView* view, NSDictionary* before)
 {
-    std::printf ("Opening the window and pressing Match\n");
-    pump (kSettleSeconds);
-    check (ears.begins == 0 && ears.values == 0, "opening the window is not reported as an edit");
-
-    NSData* before = unit.classInfo()[kStateKey];
     ears.forget();
     pressMatch (view);
     pumpUntil ([&] { return ears.classInfo > 0 && ears.presentPreset > 0 && ears.ends > 0; });
@@ -371,7 +391,7 @@ void checkEditIsReported (Unit& unit, HostEars& ears, NSView* view)
     check (ears.classInfo > 0,     "the host is told the AU's state changed (ClassInfo)");
     check (ears.presentPreset > 0, "the host is told the present preset changed");
     check (ears.begins == 1 && ears.ends == 1 && ears.values > 0, "the host sees one finished edit of the edits parameter");
-    check (! [unit.classInfo()[kStateKey] isEqual: before], "the state the host would save has the new setting");
+    check (! [unit.classInfo()[kStateKey] isEqual: before[kStateKey]], "the state the host would save has the new setting");
 
     const auto preset = unit.presentPreset();
     std::printf ("        present preset: {%d, \"%s\"}\n", (int) preset.number, preset.name.UTF8String);
@@ -386,8 +406,12 @@ void checkSaveAndRestore (const Unit& unit, AudioComponent component)
 
     Unit reopened (component);
     reopened.setClassInfo (saved);
-    check ([reopened.presentPreset().name isEqual: kPresetName], "the restored preset is named \"Untitled\"");
     check ([reopened.classInfo()[kStateKey] isEqual: saved[kStateKey]], "the restored settings are the saved ones");
+
+    NSMutableDictionary* named = [saved mutableCopy];
+    named[kPresetNameKey] = kUserPresetName;
+    reopened.setClassInfo (named);
+    check ([reopened.presentPreset().name isEqual: kUserPresetName], "a named preset keeps its name");
 }
 
 void run (NSString* path)
@@ -400,13 +424,24 @@ void run (NSString* path)
     check (! edits.automatable, "the edits parameter offers no automation");
 
     HostEars ears (unit.get(), edits.id);
-    checkLoadIsNoEdit (unit);
+    std::printf ("Loading a project and opening the window\n");
+    checkLoadIsNoEdit (unit, ears, withScopeState (unit.classInfo(), postRoleState()), "a loaded state is not reported as an edit");
     @autoreleasepool
     {
         NSView*   view   = makeEditorView (unit.get());
         NSWindow* window = openWindow (view);
-        checkEditIsReported (unit, ears, view);
+        pump (kSettleSeconds);
+        check (sawNoEdit (unit, ears), "opening the window is not reported as an edit");
+
+        std::printf ("Pressing Match\n");
+        NSDictionary* before = steadyClassInfo (unit);
+        checkEditIsReported (unit, ears, view, before);
         checkSaveAndRestore (unit, component);
+
+        // The window takes the state on a later tick of its own. From before
+        // Match, so there is something to change back.
+        std::printf ("Loading a project with the window open\n");
+        checkLoadIsNoEdit (unit, ears, before, "a state loaded into an open window is not reported as an edit");
         [view removeFromSuperview];
         [window close];
     }
@@ -416,6 +451,7 @@ void run (NSString* path)
 
 int main (int argc, const char** argv)
 {
+    std::setvbuf (stdout, nullptr, _IONBF, 0);   // a crash or a hang still shows how far it got
     @autoreleasepool
     {
         if (argc != 2) { std::fprintf (stderr, "usage: %s <AU bundle>\n", argv[0]); return 2; }
@@ -423,6 +459,7 @@ int main (int argc, const char** argv)
         [NSApp setActivationPolicy: NSApplicationActivationPolicyAccessory];
         try                              { run (@(argv[1])); }
         catch (const std::exception& e)  { std::fprintf (stderr, "error: %s\n", e.what()); return 2; }
+        catch (NSException* e)           { std::fprintf (stderr, "error: %s\n", e.description.UTF8String); return 2; }
         if (failures == 0) std::printf ("Passed.\n");
         else               std::printf ("%d check(s) failed.\n", failures);
         return failures == 0 ? 0 : 1;

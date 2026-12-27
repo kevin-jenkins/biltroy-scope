@@ -19,12 +19,14 @@ concurrency:
   # Queue, never cancel: each batch run is the record a release tag checks.
   cancel-in-progress: false
 
+env:
+  JUCE_REF: "8.0.12"     # same JUCE as the Windows suite and the release builds
+
 jobs:
   macos:
     runs-on: macos-15        # Apple Silicon
     timeout-minutes: 60      # a hang would otherwise bill macOS minutes for 6 h
     env:
-      JUCE_REF: "8.0.12"     # same JUCE as the Windows suite and the release builds
       SCCACHE_VERSION: "v0.21.0"
       SCCACHE_SHA256: "64d017986906adbec6cadbae46d3c43ede9ce9a330c5a79fc4f00aaa80abecb1"
       SCCACHE_CACHE_SIZE: "1G"   # about 7 full builds; each run restores and saves all of it
@@ -89,8 +91,6 @@ jobs:
   au-settings:
     runs-on: macos-15
     timeout-minutes: 45
-    env:
-      JUCE_REF: "8.0.12"     # as above
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -116,4 +116,5 @@ jobs:
           cmake --build build --config Release --target BiltroyScope_AU --parallel "$(sysctl -n hw.ncpu)"
 
       - name: A settings change reaches the host
+        timeout-minutes: 5
         run: tools/au-check/run.sh "build/BiltroyScope_artefacts/Release/AU/Biltroy Scope.component"

@@ -205,6 +205,7 @@ jobs:
           fi
 
       - name: A settings change reaches the AU's host
+        timeout-minutes: 5
         run: tools/au-check/run.sh "/Library/Audio/Plug-Ins/Components/Biltroy Scope.component"
 
       - name: Install pluginval
