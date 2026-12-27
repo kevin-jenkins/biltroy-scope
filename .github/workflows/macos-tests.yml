@@ -1,7 +1,9 @@
 name: macOS unit tests
 
 # Both doctest suites, and the RenderHarness build, on Apple Silicon (macos-15, arm64), through the same
-# tools/tests/run-tests.ps1 as Windows, run with pwsh.
+# tools/tests/run-tests.ps1 as Windows, run with pwsh. Beside them, the built
+# Audio Unit is checked in a small host: a settings change must reach it
+# (tools/au-check).
 #
 # Batch gate only, like tests.yml: run by hand on main over a batch of
 # merged PRs: gh workflow run "macOS unit tests" --ref main
@@ -81,3 +83,37 @@ jobs:
       - name: sccache statistics
         if: always()
         run: sccache --stop-server || true   # never fails the run: with no server, compiles fell back uncached
+
+  # The Audio Unit as it ships (universal, the top-level CMake project), hosted
+  # by tools/au-check. Its own job: it shares no build with the suites.
+  au-settings:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      JUCE_REF: "8.0.12"     # as above
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE
+        id: juce-cache
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-macos-${{ env.JUCE_REF }}
+
+      - name: Checkout JUCE (pinned)
+        if: steps.juce-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_REF }}
+          path: JUCE
+
+      - name: Build the AU
+        run: |
+          cmake -B build -DJUCE_DIR="$PWD/JUCE" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --target BiltroyScope_AU --parallel "$(sysctl -n hw.ncpu)"
+
+      - name: A settings change reaches the host
+        run: tools/au-check/run.sh "build/BiltroyScope_artefacts/Release/AU/Biltroy Scope.component"

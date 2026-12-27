@@ -34,8 +34,10 @@ VST3 and AU in Release, then runs `packaging/make-release-macos.sh`, the macOS t
 ID and its AU codes, and makes `BiltroyScope-<version>-macOS.zip` and `.pkg`. The workflow then
 installs the `.pkg` on the runner, checks that the plugin landed in
 `/Library/Audio/Plug-Ins/{VST3,Components}`, and validates the installed AU with `auval -v` and
-the VST3 and AU with [pluginval](https://github.com/Tracktion/pluginval) at strictness 7. The zip
-and `.pkg` are the run's artifact, kept 90 days. They hold no AAX (see below).
+the VST3 and AU with [pluginval](https://github.com/Tracktion/pluginval) at strictness 7. It also
+runs `tools/au-check/run.sh` on the installed AU: a small host presses Match in Scope's window and
+checks that the AU reports the change. The zip and `.pkg` are the run's artifact, kept 90 days.
+They hold no AAX (see below).
 
 Signing needs six Actions secrets: `MACOS_CERT_APP_P12`, `MACOS_CERT_INSTALLER_P12`,
 `MACOS_CERT_PASSWORD`, `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_ISSUER` (see

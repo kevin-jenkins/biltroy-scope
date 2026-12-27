@@ -8,7 +8,8 @@ name: macOS release
 #      and the .pkg.
 #   2. The .pkg is installed on the runner, and each plugin must land in
 #      /Library/Audio/Plug-Ins/{VST3,Components}.
-#   3. auval -v on each installed AU, and pluginval (strictness 7) on each
+#   3. auval -v on each installed AU, a check that a settings change reaches
+#      the AU's host (tools/au-check), and pluginval (strictness 7) on each
 #      installed VST3 and AU.
 # The zip and .pkg are uploaded as the run's artifact.
 #
@@ -202,6 +203,9 @@ jobs:
             echo "::error::Rosetta is not installed on this runner: the x86_64 AU slices can't be validated"
             exit 1
           fi
+
+      - name: A settings change reaches the AU's host
+        run: tools/au-check/run.sh "/Library/Audio/Plug-Ins/Components/Biltroy Scope.component"
 
       - name: Install pluginval
         run: |
