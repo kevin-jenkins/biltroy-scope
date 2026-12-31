@@ -33,7 +33,7 @@ PostProcessor::~PostProcessor()
 //==============================================================================
 void PostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    m_ipc.open();          // create-or-open the IPC segment, off the audio thread
+    if (! isUnlinked()) m_ipc.open();   // create-or-open the IPC segment, off the audio thread
     m_released.store (false);
     m_measSampleRate = sampleRate;
     m_null.prepare (sampleRate);
@@ -512,7 +512,10 @@ void PostProcessor::pushPreMeasurements (const juce::AudioBuffer<float>& buffer,
     const bool atLevel = m_noiseMatch.accept (playing != scope::kNoNoiseDb, playing, m_asked.noiseLevelDb(),
                                               in.alignLag + frame, measN, levelGen != m_noiseLevelSeen);
     m_noiseLevelSeen = levelGen;
-    if (m_linearMeasuring.load() && atLevel)
+    // After lost audio, Post first plays what Pre sent before the loss (skipLost).
+    const bool paired = m_eqWait <= 0;
+    m_eqWait = juce::jmax (0, m_eqWait - in.numSmp);
+    if (m_linearMeasuring.load() && atLevel && paired)
     {
         juce::SpinLock::ScopedTryLockType resize (m_eqFrame.resizeLock());   // skip while resizing
         if (resize.isLocked())
@@ -523,7 +526,7 @@ void PostProcessor::pushPreMeasurements (const juce::AudioBuffer<float>& buffer,
         m_stereoMeasBlocked.store (in.numCh < 2 || in.preCh < 2);
     else if (! m_stereoMeasuring.load())
         m_stereoMeasBlocked.store (false);
-    if (m_stereoMeasuring.load() && atLevel && in.numCh > 1 && in.preCh > 1)
+    if (m_stereoMeasuring.load() && atLevel && paired && in.numCh > 1 && in.preCh > 1)
     {
         juce::SpinLock::ScopedTryLockType resize (m_eqFrame.resizeLock());
         if (resize.isLocked())
@@ -880,6 +883,47 @@ void PostProcessor::injectProgramBlock (const juce::AudioBuffer<float>& pre,
             analyseBlock (view, true, start);
         }
     }
+}
+
+void PostProcessor::setUnlinked (CommandSink play)
+{
+    jassert (play != nullptr && ! m_ipc.isOpen());
+    m_ipc.close();
+    m_unlinked = true;
+    m_playCommand = play != nullptr ? std::move (play) : [] (const scope::CmdBlock&) {};
+}
+
+void PostProcessor::analyseUnlinked (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
+                                     const UnlinkedBlock& block)
+{
+    jassert (m_unlinked && pre.getNumSamples() == post.getNumSamples());
+    juce::ScopedNoDenormals noDenormals;
+    m_transportPlaying.store (block.playing);
+    if (block.lost > 0) skipLost (block.lost);
+    const uint32_t now = juce::jmax (1u, m_msClock.load()()), before = m_unlinkedAt.exchange (now);
+    // No blocks came for a while: silence to the loudness match, as a stopped transport is.
+    if (before != 0 && now - before >= scope::kHeartbeatTimeoutMs)
+        m_baGap += (juce::int64) ((now - before) * 1.0e-3 * scope::rateOrFallback (getSampleRate()));
+    injectProgramBlock (pre, post, block.played);
+}
+
+// Samples that never arrived, on both sides: nothing measured may run across
+// them. What each engine was gathering is dropped, what it has averaged stays,
+// and the tone's frames keep time so later ones stay in phase with it. The
+// sweep's and the ramp's own positions show the break.
+void PostProcessor::skipLost (int64_t samples)
+{
+    m_align.forget();
+    m_harm.skipLost (samples);
+    m_envelope.dropWindow();
+    m_eqWait = m_alignLag.load();
+    {
+        juce::SpinLock::ScopedTryLockType resize (m_eqFrame.resizeLock());
+        if (resize.isLocked()) { m_eqMono.restartFrame(); m_eqStereo.restartFrame(); }   // else a resize restarts them
+    }
+    // Drawn as silence, as long as the ring holds.
+    for (int left = (int) juce::jmin (samples, (int64_t) scope::CaptureRing::kLen); left > 0; left -= kAnaBlock)
+        m_capture.write (nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, juce::jmin (left, kAnaBlock), 0);
 }
 
 void PostProcessor::injectTestCapture (const juce::AudioBuffer<float>& pre,

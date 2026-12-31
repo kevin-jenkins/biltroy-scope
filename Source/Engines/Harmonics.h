@@ -167,6 +167,14 @@ public:
         pushGap (m_pre, n - preN);
     }
 
+    // Audio thread: samples lost on both sides before the next block.
+    void skipLost (int64_t n)
+    {
+        if (m_post.n == 0) return;
+        const int within = (int) (n % m_post.n) + (n >= m_post.n ? m_post.n : 0);   // the grid's phase, and any whole frame lost
+        for (auto* ch : { &m_pre, &m_post }) pushGap (*ch, within);
+    }
+
     // Test seams: Pre and Post straight into the averager, and n samples of
     // Pre that never arrived.
     void inject (const float* pre, const float* post, int n)

@@ -78,6 +78,9 @@ public:
     // Audio thread: the stimulus (re)starts, from a plugin in whatever
     // state: its first cycle is not averaged.
     void restartCycle() { m_warming = true; m_warmed = 0; }
+    // Audio thread: the next block doesn't follow on from the last, so the
+    // window being filled is dropped.
+    void dropWindow() { restartWindow(); }
 
     // Audio thread: `n` samples, the first at `posAtStart` in a cycle of
     // `period` samples, windows of `win` samples (windowFor). `usable`: all

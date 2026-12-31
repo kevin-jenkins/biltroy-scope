@@ -8,6 +8,7 @@
 #include "DelayNote.h"
 
 #include <iterator>
+#include <utility>
 
 //==============================================================================
 PostTabs::PostTabs (PostProcessor& p)
@@ -696,7 +697,9 @@ void PostTabs::tick()
 void PostTabs::followTransport()
 {
     const bool playing = m_proc.isTransportPlaying();
-    if ((m_wasTransportPlaying && ! playing) || m_proc.isReleased())
+    const auto ends    = m_proc.unlinkedEnds();
+    const bool ended   = std::exchange (m_unlinkedEndsSeen, ends) != ends;
+    if ((m_wasTransportPlaying && ! playing) || ended || m_proc.isReleased())
         disarmAllStimuli();
     m_wasTransportPlaying = playing;
 }

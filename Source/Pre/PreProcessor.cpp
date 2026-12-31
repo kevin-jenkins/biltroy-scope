@@ -30,7 +30,7 @@ PreProcessor::~PreProcessor()
 //==============================================================================
 void PreProcessor::prepareToPlay (double /*sampleRate*/, int /*samplesPerBlock*/)
 {
-    m_ipc.open();          // create-or-open the IPC segment, off the audio thread
+    if (! m_unlinked) m_ipc.open();   // create-or-open the IPC segment, off the audio thread
     m_tonePhase = 0.0;
     // A new rate moves where the step and the ramp are in their cycles: they
     // start again, the ramp in its hold (the plugin may still be releasing).
@@ -104,26 +104,36 @@ void PreProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         m_ipc.readCommand (m_cmd);
 
     generateStimulus (buffer);
-    // Whatever generateStimulus played in place of the audio: the tone, the
-    // noise, the sweep, the ramp or the step. StimThdSweep plays nothing.
-    m_sending.store (m_cmd.testToneActive != 0 || m_cmd.measureActive != 0
-                     || m_cmd.dynMeasureMode == scope::StimSweep
-                     || m_cmd.dynMeasureMode == scope::StimLevelRamp
-                     || m_cmd.dynMeasureMode == scope::StimLevelStep);
 
     // ── Publish the captured block + heartbeat to the IPC segment ─────────────
     // (skipped under test injection so the unit tests never touch the real segment)
     if (! m_testCmd)
     {
+        const auto p = played();
         m_sentBlock = m_ipc.writeBlock (buffer.getArrayOfReadPointers(),
                           buffer.getNumChannels(), buffer.getNumSamples(),
-                          getSampleRate(), m_dynEnvBlockStart, m_cmd.dynMeasureMode,
-                          publishedSweepLength(), m_noiseLevelPlaying, m_cmd.stimulusId,
-                          m_stimCycle, m_rampRise);
+                          getSampleRate(), p.position, p.mode, p.sweepLength, p.noiseLevelDb,
+                          p.stimulusId, p.cycleLength, p.riseLength);
         m_ipc.preHeartbeat();
     }
     // When test tone is active the buffer now contains the sine wave,
     // which passes through to the plugin-under-analysis as intended.
+}
+
+scope::PlayedStimulus PreProcessor::playUnlinked (juce::AudioBuffer<float>& buffer, const scope::CmdBlock& command)
+{
+    jassert (m_unlinked);
+    juce::ScopedNoDenormals noDenormals;
+    measureInput (buffer);
+    m_cmd = command;
+    generateStimulus (buffer);
+    return played();
+}
+
+scope::PlayedStimulus PreProcessor::played() const
+{
+    return { m_cmd.dynMeasureMode, m_dynEnvBlockStart, publishedSweepLength(), m_noiseLevelPlaying,
+             m_cmd.stimulusId, m_stimCycle, m_rampRise };
 }
 
 // The command's defaults are the step's own: today's step.
@@ -176,6 +186,8 @@ void PreProcessor::generateStimulus (juce::AudioBuffer<float>& buffer)
     else if (measureActive) playNoise (buffer);
     else                    m_tonePhase = 0.0;
     if (! toneActive) { m_twinTone.reset(); m_testWave.reset(); }   // each start begins at phase 0
+    // Whatever was played in place of the audio. StimThdSweep plays nothing.
+    m_sending.store (toneActive || measureActive || sweep || dynRamp || dynStep);
 }
 
 // The command's level (dBFS). Post writes it in the same command that starts

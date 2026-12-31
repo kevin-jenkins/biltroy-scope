@@ -229,7 +229,8 @@ void ScopeFrame::addSnapshotAndCpu()
     };
     addAndMakeVisible (m_snapBtn);
     m_cpu.resetButton().setLookAndFeel (&m_controlsLaf);
-    addAndMakeVisible (m_cpu);
+    addChildComponent (m_cpu);
+    m_cpu.setVisible (! m_proc.isUnlinked());   // it times the plugin from Pre to Post in one host
 }
 
 // "What does this mean?": the headline opens the explanation of its verdict;

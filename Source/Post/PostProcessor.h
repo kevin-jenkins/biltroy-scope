@@ -563,9 +563,37 @@ public:
     scope::cpu::Meter&       cpuMeter()       noexcept { return m_cpuMeter; }
     const scope::cpu::Meter& cpuMeter() const noexcept { return m_cpuMeter; }
 
+    // Without shared memory, for a program that runs the plugin itself and so
+    // has the audio on both sides of it: it hands them to analyseUnlinked() in
+    // place of processBlock(), and there is no Pre to find. Call it before
+    // prepareToPlay, which then opens no segment, and before a window opens.
+    // `play` gets every command that would have gone to Pre, on the message
+    // thread (PreProcessor::playUnlinked plays them); a window sends a stop as
+    // it closes, so what it calls must outlive the window.
+    using CommandSink = std::function<void (const scope::CmdBlock&)>;
+    void setUnlinked (CommandSink play);
+    bool isUnlinked() const { return m_unlinked; }
+
+    struct UnlinkedBlock
+    {
+        scope::PlayedStimulus played;   // what playUnlinked said of it
+        int64_t lost = 0;               // samples of both sides that went missing just before it
+        bool    playing = true;         // false once the music or the signal stops: Measure goes off, as with a host's transport
+    };
+    // One thread at a time, not the message thread: a block into the plugin
+    // and the same block out of it, equally long, any length. Listening to the
+    // difference writes to `post`.
+    void analyseUnlinked (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post, const UnlinkedBlock&);
+    // Any thread: no more blocks come (the audio ended), or the signal ended by itself, so Measure goes off.
+    void unlinkedAudioEnded() { m_transportPlaying.store (false); m_unlinkedEnds.fetch_add (1); }
+    // How often: Measure goes off for each, though the transport had stopped
+    // already or blocks came again before the window looked.
+    uint32_t unlinkedEnds() const { return m_unlinkedEnds.load(); }
+
     // Returns true if Pre has set a heartbeat within the last 500ms.
     bool isPreActive() const
     {
+        if (isUnlinked()) return unlinkedAudioLately();
         if (m_testPreActive) return true;   // forced on by the offline render harness
         if (m_testPreAbsent) return false;  // forced off: a test that must not see a real Pre
         return m_ipc.isPreAlive (scope::kHeartbeatTimeoutMs);
@@ -605,6 +633,7 @@ public:
     // memory: call it from the message thread, not the audio thread.
     bool isVersionClash() const
     {
+        if (isUnlinked()) return false;
         return ! m_ipc.isOpen() || (! isPreActive() && scope::isOtherVersionAlive (scope::kHeartbeatTimeoutMs, m_ipc.clockForTest()));
     }
     // True while the two-curve EQ is armed but Pre or Post is on a mono bus,
@@ -634,7 +663,8 @@ public:
         c.stimulusId = m_asked.stimulusId();
         m_lastCommand = c;
         m_signalAsked.store (c.testToneActive != 0 || c.measureActive != 0 || c.dynMeasureMode != scope::StimOff);
-        m_ipc.writeCommand (c);
+        if (isUnlinked()) m_playCommand (c);
+        else              m_ipc.writeCommand (c);
     }
     // The ramp asked for (the command's ramp fields). New settings empty the
     // transfer curves, and blocks Pre played with older ones are not
@@ -670,6 +700,16 @@ public:
     void setLinearMeasuring (bool b) { m_linearMeasuring.store (b); }
 
     //==========================================================================
+    // Runs the full per-block analysis on recorded audio: `pre` as if it came
+    // from Pre, `post` as this plugin's input. Any length.
+    void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post);
+    // The same with the stimulus `pre` was played with; its position is
+    // counted on through the call.
+    using PreStimulus = scope::PlayedStimulus;
+    void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
+                             const PreStimulus& stim);
+
+    //==========================================================================
     // Test seam — lets the offline render harness (tools/render-harness) drive
     // the editor with synthetic audio, no DAW or live Pre needed.
     // Unused by the normal plugin runtime.
@@ -680,20 +720,6 @@ public:
     // Test seam: no Pre, whatever is running on this machine (another
     // session's Pre heartbeats into the same named segment).
     void setTestPreAbsent (bool absent) { m_testPreAbsent = absent; }
-    // Runs the full per-block analysis on recorded audio: `pre` as if it came
-    // from Pre, `post` as this plugin's input. Any length.
-    void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post);
-    // The same with a stimulus Pre reports playing: its mode, its cycle
-    // position at pre's first sample (counted on through the call), and the
-    // sweep's length.
-    struct PreStimulus
-    {
-        uint32_t mode = scope::StimOff, position = 0, sweepLength = 0;
-        double   noiseLevelDb = scope::kNoNoiseDb;   // the noise level Pre reports
-        uint32_t stimulusId = 0, cycleLength = 0, riseLength = 0;   // the ramp's (see AudioPayload)
-    };
-    void injectProgramBlock (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
-                             const PreStimulus& stim);
     // Test seam: a Pre block of its own size (up to a payload) with a Post
     // block of another (up to kAnaBlock), as when Pre's blocks are bigger.
     void injectPreBlockForTest (const juce::AudioBuffer<float>& pre, juce::AudioBuffer<float>& post,
@@ -740,6 +766,16 @@ private:
 
     //==========================================================================
     scope::Transport     m_ipc;      // single cross-platform IPC segment
+    bool                 m_unlinked = false;       // the segment stays closed (setUnlinked)
+    CommandSink          m_playCommand;            // unlinked: where commands go
+    std::atomic<uint32_t> m_unlinkedAt { 0 };      // when the last unlinked block came, on m_msClock; 0: none yet
+    bool unlinkedAudioLately() const
+    {
+        const uint32_t at = m_unlinkedAt.load();
+        return at != 0 && m_msClock.load()() - at < scope::kHeartbeatTimeoutMs;
+    }
+    void skipLost (int64_t samples);
+    int m_eqWait = 0;   // audio thread: samples until the aligned Pre is from after the last loss
     scope::cpu::Meter    m_cpuMeter;   // the plugin's processing cost
     scope::AudioPayload  m_preIn;    // last Pre block, copied out under the seqlock
     uint32_t           m_preSeq = 0;   // its sequence number: unchanged = no new block
@@ -749,6 +785,7 @@ private:
     bool                          m_testPreActive = false;   // forced by render harness
     bool                          m_testPreAbsent = false;   // forced off by tests
     std::atomic<bool>             m_transportPlaying { true };
+    std::atomic<uint32_t>         m_unlinkedEnds { 0 };
     juce::int64                   m_baGap = 0;             // audio thread: samples the transport has been stopped, or Pre gone, for
     std::atomic<bool>             m_released { false };   // see isReleased
     std::atomic<bool>             m_linearMeasuring  { false };

@@ -178,6 +178,16 @@ enum StimMode : uint32_t
     StimSweep     = 4    // exponential sine sweep (SweepPlan.h), back to back
 };
 
+// What a block of Pre's was played with: a stimulus's mode, its position in its
+// cycle at the block's first sample, and the settings Post matches it by.
+// The fields of AudioPayload that aren't audio.
+struct PlayedStimulus
+{
+    uint32_t mode = StimOff, position = 0, sweepLength = 0;
+    double   noiseLevelDb = kNoNoiseDb;
+    uint32_t stimulusId = 0, cycleLength = 0, riseLength = 0;
+};
+
 // What testToneActive plays (CmdBlock::toneShape): the sine at
 // testToneFrequency, a twin tone for intermodulation, whose frequencies
 // both sides work out from the shape (scope::imd::twinTone, Imd.h), or a

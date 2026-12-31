@@ -98,6 +98,16 @@ public:
     void setStateInformation (const void*, int)      override;
     int  loadedStateVersion() const { return m_loadedStateVersion; }   // 0: none loaded
 
+    // Without shared memory, for a program that runs the plugin itself and
+    // has no DAW to put a Post in. Call it before prepareToPlay, which then
+    // opens no segment, so nothing here reaches a Scope that is running in a
+    // DAW. Each block goes through playUnlinked() instead of processBlock().
+    void setUnlinked() { jassert (! m_ipc.isOpen()); m_ipc.close(); m_unlinked = true; }
+    // Audio thread: plays what `command` asks for in place of the buffer's
+    // audio (untouched when it asks for nothing), and says what it played, for
+    // PostProcessor::analyseUnlinked.
+    scope::PlayedStimulus playUnlinked (juce::AudioBuffer<float>& buffer, const scope::CmdBlock& command);
+
     // Test seam — feed a command directly so the stimulus generators can be
     // driven without any shared memory (used by the unit tests).
     void setTestCommand (const scope::CmdBlock& c) { m_cmd = c; m_testCmd = true; }
@@ -115,6 +125,7 @@ private:
     //==========================================================================
     scope::Transport     m_ipc;            // single cross-platform IPC segment
     scope::CmdBlock  m_cmd;            // latest command snapshot (read each block)
+    bool               m_unlinked = false;   // see setUnlinked
     bool               m_testCmd = false; // true -> use injected m_cmd, skip IPC read
     const uint32_t     m_instanceId = (uint32_t) juce::Random::getSystemRandom().nextInt() | 1u;   // never 0
     std::atomic<bool>  m_idle { false };
@@ -180,6 +191,7 @@ private:
 
     // One function per stimulus; generateStimulus picks the one m_cmd asks for.
     void   generateStimulus (juce::AudioBuffer<float>& buffer);
+    scope::PlayedStimulus played() const;   // by the last generateStimulus
     double commandLevelDb() const;
     uint32_t publishedSweepLength() const;
     void   playSweep     (juce::AudioBuffer<float>& buffer);
