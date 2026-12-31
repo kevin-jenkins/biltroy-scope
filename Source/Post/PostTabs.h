@@ -271,6 +271,7 @@ private:
     // signal: it plays m_wave, and no Harmonics reading or scan takes it.
     bool     m_toneIsWave = false;
     bool     m_wasTransportPlaying = true;   // edge-detect playing -> stopped
+    uint32_t m_unlinkedEndsSeen { m_proc.unlinkedEnds() };   // only those while the window is open count
 
     ViewTheme::Summary m_summary;
     juce::String      m_delayNote;

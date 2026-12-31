@@ -395,3 +395,14 @@ TEST_CASE ("Scope UI: the CPU readout's words don't call the worst a ceiling, an
     CHECK (n.bar->typical == 0.0f);
     CHECK (n.bar->worst == 0.0f);
 }
+
+TEST_CASE ("Scope UI: an unlinked Post has no plugin time to show, so the toolbar leaves it out")
+{
+    auto post = std::make_unique<PostProcessor>();
+    post->setUnlinked ([] (const scope::CmdBlock&) {});
+    post->setPlayConfigDetails (2, 2, 48000.0, 512);
+    post->prepareToPlay (48000.0, 512);
+    const auto frame = std::make_unique<scope::ScopeFrame> (*post);
+    CHECK_FALSE (frame->cpuReadoutForTest().isVisible());
+    CHECK_FALSE (post->ipcOpenForTest());
+}

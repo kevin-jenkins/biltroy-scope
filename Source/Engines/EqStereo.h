@@ -107,6 +107,10 @@ namespace scope
             }
         }
 
+        // Audio thread, holding the frame's resize lock: the next push doesn't
+        // follow on from the last, so the frame being filled is dropped.
+        void restartFrame() { m_pos = 0; }
+
         // The worker, under its work lock: the frame handed over, if any.
         void runJob()
         {

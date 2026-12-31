@@ -85,6 +85,10 @@ namespace scope
             dropStaleBefore ((int64_t) (m_write - (uint64_t) numSmp) - kMaxLag);
         }
 
+        // Audio thread: both sides jumped, so nothing written so far goes with
+        // what Post plays from here on.
+        void forget() noexcept { markStale ((int64_t) m_write - kLen, (int64_t) m_write - 1); }
+
         // Where the last block's aligned Pre starts on the ring's timeline.
         int64_t firstAligned (int numSmp, int lag) const noexcept
         {
