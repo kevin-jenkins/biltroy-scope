@@ -636,6 +636,9 @@ void LinearView::drawPanelCurves (juce::Graphics& g, const scope::plot::Plot& p,
     for (const auto& e : cache.paths)
         p.strokeReference (g, e.path, storedColour (e.curve), m_slots.dashOf (e.dash));
 
+    if (const auto* b = behind())
+        p.strokeBehind (g, panelPath (p, q, top, valuesOf (b->m_curve[0], q), b->m_n, &b->m_curve[0].coh, b->m_sampleRate, scope::plot::Plot::kBehindStroke), b->m_style);
+
     // Live curves: all of it faint, then the coherent part (coherence >= kTrustCoh)
     // bright over it, so a stretch the noise drowns is visibly untrustworthy.
     if (m_frames > 0)
@@ -643,7 +646,7 @@ void LinearView::drawPanelCurves (juce::Graphics& g, const scope::plot::Plot& p,
         {
             const auto& v = valuesOf (m_curve[i], q);
             p.strokeLine (g, panelPath (p, q, top, v, m_n, nullptr, m_sampleRate, 1.0f), curveColour (i).withAlpha (0.3f), 1.0f, false);
-            p.strokeLine (g, panelPath (p, q, top, v, m_n, &m_curve[i].coh, m_sampleRate, 1.5f), curveColour (i), 1.5f, m_style.glow);
+            p.strokeLive (g, panelPath (p, q, top, v, m_n, &m_curve[i].coh, m_sampleRate, 1.5f), curveColour (i), 1.5f, m_style.glow);
         }
 }
 
@@ -671,9 +674,10 @@ std::vector<scope::plot::LegendItem> LinearView::legend() const
     std::vector<scope::plot::LegendItem> items;
     if (m_frames > 0)
     {
-        if (m_curves == CurvesOne) items.push_back ({ kPostName, curveColour (0) });
+        if (m_curves == CurvesOne) items.push_back (scope::plot::postItem (m_style, kPostName));
         else for (int i = 0; i < 2; ++i) items.push_back ({ curveName (i), curveColour (i) });
     }
+    if (const auto* b = behind()) items.push_back (scope::plot::behindItem (b->m_style));
     // Each stored curve this mode shows, in its slot's pattern: in the
     // reference colour, or with two curves in the legend's own (the live
     // entries say which colour is which curve).
@@ -763,6 +767,12 @@ juce::StringArray LinearView::readoutRows (double f, double fLo, double fHi) con
     rows.add ("level " + both (QMag,    1, " dB"));
     rows.add ("phase " + both (QPhase, -1, juce::String::fromUTF8 ("\xc2\xb0")));
     rows.add ("delay " + both (QGroup,  2, " ms"));
+    if (const auto* b = behind())
+    {
+        const auto at = b->cursorBins (f, fLo, fHi);
+        rows.add (scope::plot::behindItem (b->m_style).name + "  "
+                  + (b->trusted (0, at.k, at.lo, at.hi) ? juce::String (b->m_curve[0].magDb[at.k], 1) : juce::String ("---")) + " dB");
+    }
     return rows;
 }
 
@@ -1057,7 +1067,7 @@ scope::exporting::Table LinearView::exportTable() const
         for (int i = 0; i < nCurves; ++i)
         {
             const auto& c = m_curve[i];
-            add (nCurves == 1 ? juce::String (kPostName) : juce::String (kPostName) + " " + curveName (i),
+            add (nCurves == 1 ? scope::plot::postNameOr (m_style, kPostName) : scope::plot::postNameOr (m_style, kPostName) + " " + curveName (i),
                  m_sampleRate, m_n, &c.magDb, &c.phaseDeg, &c.coh);
         }
     for (const auto& ref : m_slots.slots())

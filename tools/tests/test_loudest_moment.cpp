@@ -82,6 +82,43 @@ TEST_CASE ("loudest moment: the loudest of the look-back, centred, Pre lined up 
     CHECK (m.shapePost().peak == 0.6f);
 }
 
+TEST_CASE ("loudest moment: another plugin's output over the stretch held, whatever it holds itself")
+{
+    const int n = (int) (scopetest::kSR * 3.0);
+    const int early = (int) (scopetest::kSR * 2.2), late = (int) (scopetest::kSR * 2.6);
+    constexpr int kTheirLag = 37;
+    const auto song = bursts (n, 0, { { early, 0.6f }, { late, 0.5f } });
+    auto mine = primed(), theirs = primed();
+    mine.setLag (0, true, true);
+    push (mine, song.pre.data(), song.post.data(), n, (uint64_t) n);
+    mine.tick (1000.0, kLoudDb, false, false);
+    REQUIRE (mine.hasMoment());
+    CHECK (mine.outputOf (theirs).empty());   // it has heard nothing yet
+
+    // Halves it, turns the first burst down further, and comes late; its count began elsewhere.
+    std::vector<float> ahead (1000, 0.0f), out ((size_t) n, 0.0f);
+    for (int i = kTheirLag; i < n; ++i) out[(size_t) i] = 0.5f * song.pre[(size_t) (i - kTheirLag)];
+    out[(size_t) (early + kTheirLag)] *= 0.2f;
+    push (theirs, ahead.data(), ahead.data(), (int) ahead.size(), ahead.size());
+    push (theirs, song.pre.data(), out.data(), n, (uint64_t) n);
+    CHECK (mine.outputOf (theirs).empty());   // its delay isn't known
+    theirs.setLag (kTheirLag, true, true);
+    theirs.tick (1000.0, kLoudDb, false, false);
+    REQUIRE (theirs.held (Ch::kPre) != mine.held (Ch::kPre));   // its own loudest is the other burst
+
+    auto want = mine.held (Ch::kPre);
+    const auto peak = std::max_element (want.begin(), want.end()) - want.begin();
+    for (auto& x : want) x *= 0.5f;
+    want[(size_t) peak] *= 0.2f;
+    CHECK (mine.outputOf (theirs) == want);
+
+    auto elsewhere = primed();   // another song
+    const auto other = bursts (n, 0, { { early, 0.3f } });
+    elsewhere.setLag (0, true, true);
+    push (elsewhere, other.pre.data(), other.post.data(), n, (uint64_t) n);
+    CHECK (mine.outputOf (elsewhere).empty());
+}
+
 TEST_CASE ("loudest moment: at most one look every kRefreshMs, and rescanNow looks at once")
 {
     auto m = primed();

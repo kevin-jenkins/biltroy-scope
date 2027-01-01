@@ -57,6 +57,17 @@ public:
     bool listenRequested() const { return m_listenBtn.getToggleState(); }
     void stopListening()  { m_listenBtn.setToggleState (false, juce::dontSendNotification); }
     std::function<void()> onListenChanged;
+    // For a null of two plugins' outputs, not of one against its input: the
+    // plot's own title, and no Solo, as neither side is the track. For good:
+    // such a view compares two from its making. Its summary() still speaks of
+    // one plugin; whoever shows it words its depth.
+    void setComparison (const juce::String& title)
+    {
+        m_title = title;
+        stopListening();
+        m_listenBtn.setVisible (false);
+        repaint();
+    }
     // From the frame, every tick: the difference is heard (amber).
     void setListenHeard (bool heard) { m_listenBtn.setHeard (heard); }
     scope::SoloButton& soloButtonForTest() noexcept { return m_listenBtn; }
@@ -77,6 +88,9 @@ public:
     void setResultForTest (const scope::NullEngine::Result& r)
     { m_res = r; m_lagLocked = true; settleDepth(); m_verdict = scope::NullVerdict::next (m_verdict, m_res); }
     void setCursorForTest (int x) { m_cursor.lockAt (x); repaint(); }
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (NullView* other) { m_behind = other; repaint(); }
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     static constexpr float kTopDb = 10.0f, kBottomDb = -150.0f;
@@ -124,10 +138,14 @@ private:
     void drawZoomedGrid (juce::Graphics&, const Mapping&) const;
     void drawFixedGrid (juce::Graphics&, const Mapping&) const;
     void drawEmpty (juce::Graphics&, const Mapping&) const;
+    juce::Path tracePath (const Mapping&) const;
+    std::vector<scope::plot::LegendItem> legend() const;   // with another plugin behind
     void drawTrace (juce::Graphics&, const Mapping&) const;
     void drawCursor (juce::Graphics&, const Mapping&) const;
+    juce::Component::SafePointer<NullView> m_behind;
     scope::plot::PlotStyle      m_style = scope::theme::plotStyle();
 
+    juce::String      m_title { "What the plugin changed" };
     scope::SoloButton m_listenBtn;   // "Solo difference"
     juce::TextButton m_resetBtn  { "Start over" };
 

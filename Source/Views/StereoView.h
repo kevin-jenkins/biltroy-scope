@@ -37,6 +37,9 @@ public:
     void reset   ();   // clear the averages and the goniometer trail
 
     void setCursorForTest (int x) { m_cursor.lockAt (x); }
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (StereoView* other) { m_behind = other; repaint(); }
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
     // Test seam: a stereo track without audio. Post wider than Pre above
     // 1 kHz, its correlation dipping below zero there; readouts to match
@@ -149,6 +152,7 @@ private:
     // drawLane's stages, over the lane's mapping.
     struct LaneMap;
     struct LanePoints { std::vector<juce::Point<float>> pre, post; };
+    juce::Path behindPath (const LaneMap&, const LaneSpec&) const;
     void  drawLaneKey (juce::Graphics&, juce::Rectangle<float> area, juce::Rectangle<float> plot) const;
     void  drawCautionZone (juce::Graphics&, const LaneMap&, const LaneSpec&) const;
     void  drawValueGrid (juce::Graphics&, const LaneMap&, const LaneSpec&) const;
@@ -172,6 +176,7 @@ private:
     int m_updatesToReadout = 0;        // update()s until the next one; 0: now
     scope::StereoVerdict m_verdict;    // the headline's edges, with hysteresis, from m_readout
     void takeReadout();                // m_readout and m_verdict from this m_st
+    juce::Component::SafePointer<StereoView> m_behind;
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     ViewOptions m_options;   // start over
 

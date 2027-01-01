@@ -29,6 +29,7 @@ class HarmonicsView : public juce::Component,
                       public scope::exporting::Source
 {
 public:
+    static constexpr const char* kScanModeKey = "aliasScan";
     explicit HarmonicsView (PostProcessor& p);
 
     // Over a word of jargon it drew ("THD+N", "<fl"), that word's line.
@@ -41,6 +42,9 @@ public:
     void resized ()                   override;
     void update  ();
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    // The same tab of another plugin, whose bars are drawn beside this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (HarmonicsView* other) { m_behind = other; repaint(); }
     void setPlotStyle (const scope::plot::PlotStyle& s);
 
     // Called by the editor when the user changes the dock's tone controls
@@ -54,6 +58,7 @@ public:
     // shows the aliasing at each; the panel says where it starts.
     bool   scanMode() const noexcept { return m_scanMode; }
     void   setScanMode (bool on);
+    static bool savedScanMode (const juce::ValueTree& saved) { return (bool) saved.getProperty (kScanModeKey, false); }
     bool   scanRunning() const { return m_scan.running(); }
     double scanHz() const      { return m_scan.wantHz(); }   // the step's tone, while running
     const std::vector<scope::aliasscan::Step>& scanSteps() const { return m_scan.steps(); }
@@ -235,6 +240,8 @@ private:
     static constexpr double kBlindBassHz = 300.0;             // the plugin's folds are read, 3 dB over the tone's own
     juce::String      floorLabel() const;          // the dashed floor's: "floor -124 dB (-130 dBFS)"
     juce::StringArray readoutRows (int h) const;   // the hover readout
+    juce::Rectangle<float> behindBarRect (const scope::plot::Plot&, int h, float db) const;   // right of the plugin's
+    void drawBehind (juce::Graphics&, const scope::plot::Plot&) const;
     juce::Rectangle<float> barRect (const scope::plot::Plot&, int h, bool post, float db) const;
     void drawReadouts     (juce::Graphics&, const scope::plot::Plot&) const;
     // The readout sections, top to bottom; each takes the row it starts on
@@ -248,6 +255,7 @@ private:
     int  drawPairRow      (juce::Graphics&, Column, int y, const juce::String& label,
                            const juce::String& pre, const juce::String& post) const;
     void drawSectionTitle (juce::Graphics&, Column, int y, const juce::String&) const;
+    juce::String toneLabel() const { return m_style.preName.isEmpty() ? "Pre" : "Tone"; }   // named, Pre is a track, and this is the test tone alone
     void drawReadoutRow   (juce::Graphics&, Column, int y, const juce::String& label,
                            const juce::String& value, juce::Colour, int valueX = kValueX) const;
 
@@ -278,6 +286,7 @@ private:
     ViewTheme::Summary scanSummary() const;
 
     PostProcessor& m_proc;
+    juce::Component::SafePointer<HarmonicsView> m_behind;
     scope::plot::PlotStyle   m_style = scope::theme::plotStyle();
     // THD+N band: the noise and distortion counted are those inside it.
     std::array<juce::TextButton, scope::analysis::kNumThdnBands> m_bandBtn;

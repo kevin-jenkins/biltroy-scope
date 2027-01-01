@@ -72,6 +72,14 @@ public:
     // The sample at idx, in [oldest(), written()).
     float at (int channel, uint64_t idx) const { return m_ring[(size_t) channel][(size_t) pos (idx)]; }
 
+    // Whether a channel reads as `samples` from index `first` on, all within the ring.
+    bool holds (int channel, uint64_t first, const std::vector<float>& samples) const
+    {
+        for (size_t i = 0; i < samples.size(); ++i)
+            if (at (channel, first + i) != samples[i]) return false;
+        return true;
+    }
+
     // The loudest sample of a channel over indices lo..hi, read `offset`
     // earlier (Pre: the plugin's delay).
     Peak loudest (int channel, uint64_t lo, uint64_t hi, int offset) const

@@ -191,7 +191,9 @@ void DynamicsView::drawWaveform (juce::Graphics& g, juce::Rectangle<float> area)
                                 scope::plot::Axis::linear (-1.0, 1.0));
 
     // ── Title ─────────────────────────────────────────────────────────────
-    plot.drawTitle (g, area.withHeight (16.0f), "LEVEL OVER TIME", "pre vs post waveform");
+    plot.drawTitle (g, area.withHeight (16.0f), "LEVEL OVER TIME", m_style.preName.isEmpty() ? "pre vs post waveform" : "level in and out");
+    if (showsLevelBehind())
+        drawLegendOver (g, plot, area.withHeight (16.0f), { { scope::plot::preNameOr (m_style, "Pre"), m_style.pre }, { scope::plot::postNameOr (m_style, "Post"), m_style.post } });
 
     // ── Background ────────────────────────────────────────────────────────
     plot.drawWell (g);
@@ -308,6 +310,28 @@ void DynamicsView::drawEnvelope (juce::Graphics& g, const scope::plot::Plot& plo
     plot.strokeLine (g, topEdgePath (cols, ys.postTop), m_style.post, 1.5f, m_style.glow);
 
     drawCompressionFill (g, cols, ys);
+
+    // Over the fills, which would hide it.
+    if (showsLevelBehind())
+    {
+        const Columns theirs { wa.px, wa.pw, wa.pw / (float) kWaveCols, m_behind->m_env.scrollFrac };
+        const auto y = m_behind->envelopeYs (wa);
+        for (const auto* edge : { &y.postTop, &y.postBot }) plot.strokeBehind (g, topEdgePath (theirs, *edge), m_behind->m_style);
+    }
+}
+
+bool DynamicsView::showsLevelBehind() const
+{
+    return m_behind != nullptr && m_behind->m_env.colsValid > 0 && m_behind->m_zoomSeconds == m_zoomSeconds;
+}
+
+// With another plugin behind: whose curve is whose, at the right of a title's row.
+void DynamicsView::drawLegendOver (juce::Graphics& g, const scope::plot::Plot& plot, juce::Rectangle<float> titleRow,
+                                   std::vector<scope::plot::LegendItem> items) const
+{
+    items.push_back (scope::plot::behindItem (m_behind->m_style));
+    const auto pill = m_options.pillArea().toFloat();   // at the right of the upper plot's row
+    plot.drawLegend (g, items, titleRow.withRight (titleRow.getY() < pill.getBottom() ? pill.getX() - (float) ViewTheme::kPaddingMid : plot.rect().getRight()));
 }
 
 // Compression difference fill: subtle teal at 15% — aligned to the
@@ -409,10 +433,16 @@ struct DynamicsView::GrArea
 // Scale to the deepest cut in view (history + peak hold) with headroom, on
 // round steps so the axis doesn't twitch: 1.4 dB of cut fills a 3 dB lane
 // instead of being a sliver at the top of a fixed 24 dB one.
-float DynamicsView::grFloorDb() const
+float DynamicsView::grDeepestDb() const
 {
     float deepest = -m_grStats.readings().peakHold;
     for (float v : m_grStats.readings().lane) deepest = juce::jmax (deepest, -v);
+    return deepest;
+}
+
+float DynamicsView::grFloorDb() const
+{
+    const float deepest = juce::jmax (grDeepestDb(), m_behind != nullptr ? m_behind->grDeepestDb() : 0.0f);
     return deepest * 1.2f <= 3.0f ? -3.0f : deepest * 1.2f <= 6.0f ? -6.0f
          : deepest * 1.2f <= 12.0f ? -12.0f : -24.0f;
 }
@@ -429,6 +459,8 @@ void DynamicsView::drawGrMeter (juce::Graphics& g, juce::Rectangle<float> area)
                                 scope::plot::Axis::linear (kMinGr, kMaxGr));
 
     plot.drawTitle (g, area.withHeight (16.0f), "HOW MUCH IT TURNS DOWN", "gain reduction, dB");
+    if (m_behind != nullptr)
+        drawLegendOver (g, plot, area.withHeight (16.0f), { { scope::plot::postNameOr (m_style, "Post"), m_style.gainChange } });
     plot.drawWell (g);
     drawGrGrid (g, plot, ga);
 
@@ -459,6 +491,18 @@ void DynamicsView::drawGrGrid (juce::Graphics& g, const scope::plot::Plot& plot,
                 28, 12, juce::Justification::centredRight);
 }
 
+juce::Path DynamicsView::grPath (const GrArea& ga) const
+{
+    const auto& r = m_grStats.readings();
+    juce::Path path;
+    for (int i = 0; i < kGrLen; ++i)
+    {
+        const juce::Point<float> pt (ga.px + ga.pw * (float) i / (float) (kGrLen - 1), ga.y (r.lane[(r.lanePos + i) % kGrLen]));
+        if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
+    }
+    return path;
+}
+
 // The last three seconds of cut, filled (a vertical gradient, 30% at the
 // top to 10% at the bottom) under a glowing outline. The caller clips to the well.
 void DynamicsView::drawGrHistory (juce::Graphics& g, const scope::plot::Plot& plot, const GrArea& ga) const
@@ -483,13 +527,8 @@ void DynamicsView::drawGrHistory (juce::Graphics& g, const scope::plot::Plot& pl
         g.fillPath (fillPath);
     }
 
-    juce::Path curvePath;
-    for (int i = 0; i < kGrLen; ++i)
-    {
-        if (i == 0) curvePath.startNewSubPath (laneX (i), laneY (i));
-        else        curvePath.lineTo (laneX (i), laneY (i));
-    }
-    plot.strokeLine (g, curvePath, m_style.gainChange, 1.5f, m_style.glow);
+    if (m_behind != nullptr) plot.strokeBehind (g, m_behind->grPath (ga), m_behind->m_style);
+    plot.strokeLine (g, grPath (ga), m_style.gainChange, 1.5f, m_style.glow);
 }
 
 // "No Pre signal" over the lane.
@@ -597,10 +636,11 @@ scope::exporting::Table DynamicsView::exportTable() const
             for (int c : cols) v.push_back (a[(size_t) c]);
             t.addOn (name, xs, v);
         };
-        lane ("Pre peak up (FS)",    m_env.preTop);
-        lane ("Pre peak down (FS)",  m_env.preBot);
-        lane ("Post peak up (FS)",   m_env.postTop);
-        lane ("Post peak down (FS)", m_env.postBot);
+        const auto pre = scope::plot::preNameOr (m_style, "Pre"), post = scope::plot::postNameOr (m_style, "Post");
+        lane (pre + " peak up (FS)",    m_env.preTop);
+        lane (pre + " peak down (FS)",  m_env.preBot);
+        lane (post + " peak up (FS)",   m_env.postTop);
+        lane (post + " peak down (FS)", m_env.postBot);
     }
     std::vector<double> gx, gv;
     for (int i = 0; i < kGrLen; ++i)

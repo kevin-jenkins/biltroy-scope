@@ -160,6 +160,28 @@ public:
     bool     heldForCurve() const noexcept { return m_heldForCurve; }
     int      heldLag() const noexcept    { return m_heldLag; }   // the delay it was paired by
 
+    // What another plugin, fed the same track, made of the stretch held here:
+    // its Post, in step with held (kPost). Found by the track's own samples,
+    // as the two count theirs apart. Empty when it hasn't heard the stretch.
+    std::vector<float> outputOf (const LoudestMoment& other) const
+    {
+        const auto& track = held (Channel::kPre);
+        if (! m_hasMoment || other.m_rate != m_rate) return {};
+        if (other.m_hasMoment && other.held (Channel::kPre) == track) return other.held (Channel::kPost);
+        const auto& ring = other.m_ring;
+        const uint64_t count = (uint64_t) track.size(), lag = (uint64_t) other.m_lag;
+        if (! other.m_aligned || ring.written() < ring.oldest() + count + lag) return {};
+        const auto peak = (uint64_t) (std::max_element (track.begin(), track.end(), [] (float a, float b) { return std::abs (a) < std::abs (b); }) - track.begin());
+        for (uint64_t first = ring.written() - count - lag + 1; first-- > ring.oldest();)   // the newest first
+        {
+            if (ring.at (Channel::kPre, first + peak) != track[(size_t) peak] || ! ring.holds (Channel::kPre, first, track)) continue;
+            std::vector<float> out ((size_t) count);
+            for (uint64_t i = 0; i < count; ++i) out[(size_t) i] = ring.at (Channel::kPost, first + lag + i);
+            return out;
+        }
+        return {};
+    }
+
     // The window on show within the held moment.
     int shownCount() const
     {

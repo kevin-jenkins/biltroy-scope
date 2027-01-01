@@ -242,6 +242,7 @@ void SpectrumView::paint (juce::Graphics& g)
     g.saveState();
     g.reduceClipRegion (plot.rect().toNearestInt());
     plot.clipToWell (g);   // the rounded well's corners; zoomed, past the ends too
+    drawBehind (g, plot);
     drawSpectra (g, plot, binW);
     if (m_showAvg)
         drawAverages (g, plot, binW);
@@ -277,80 +278,74 @@ void SpectrumView::drawGrid (juce::Graphics& g, const scope::plot::Plot& plot) c
         plot.drawYGrid (g, scope::plot::linearTicks (plot.yAxis(), 8));
 }
 
-// Pre and Post as they are now: Post a subtle fill then its line, Pre a
-// fainter fill and a thin ghosted line.
-void SpectrumView::drawSpectra (juce::Graphics& g, const scope::plot::Plot& plot, float binW) const
+juce::Path SpectrumView::livePath (const scope::plot::Plot& plot, const Bins& mags, float binW, float width) const
 {
-    auto freqToX = [&] (float f) -> float { return plot.x (f); };
-    auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
-
-    // Build paths for PRE and POST
-    juce::Path prePath, postPath;
-    bool preStarted = false, postStarted = false;
-
+    juce::Path path;
+    bool started = false;
     for (int k = 1; k < PostProcessor::kNumSpecBins; ++k)
     {
         const float freq = (float) k * binW;
         if (freq < kMinFreq) continue;
         if (freq > kMaxFreq) break;
-
-        const float x = freqToX (freq);
-
-        {
-            const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_curves.post[k]));
-            const float y  = keepIn (db, m_style.postStroke);
-            if (!postStarted) { postPath.startNewSubPath (x, y); postStarted = true; }
-            else               postPath.lineTo (x, y);
-        }
-        {
-            const float db = juce::jlimit (kMinDb, kMaxDb, magToDb (m_curves.pre[k]));
-            const float y  = keepIn (db, m_style.preStroke);
-            if (!preStarted) { prePath.startNewSubPath (x, y); preStarted = true; }
-            else              prePath.lineTo (x, y);
-        }
+        const float x = plot.x (freq);
+        const float y = keepInWell (plot, juce::jlimit (kMinDb, kMaxDb, magToDb (mags[(size_t) k])), width);
+        if (! started) { path.startNewSubPath (x, y); started = true; }
+        else             path.lineTo (x, y);
     }
+    return path;
+}
 
-    if (postStarted)
+// Pre and Post as they are now: Post a subtle fill then its line, Pre a
+// fainter fill and a thin ghosted line.
+void SpectrumView::drawSpectra (juce::Graphics& g, const scope::plot::Plot& plot, float binW) const
+{
+    const auto postPath = livePath (plot, m_curves.post, binW, m_style.postStroke);
+    const auto prePath  = livePath (plot, m_curves.pre,  binW, m_style.preStroke);
+    if (postPath.isEmpty()) return;
+    plot.fillUnder (g, postPath, m_style.post, m_style.postFillAlpha);
+    plot.strokePost (g, postPath);
+    plot.fillUnder (g, prePath, m_style.pre, m_style.preFillAlpha);
+    plot.strokePre (g, prePath);
+}
+
+void SpectrumView::drawBehind (juce::Graphics& g, const scope::plot::Plot& plot) const
+{
+    const double rate = m_behind != nullptr ? m_behind->m_proc.getSampleRate() : 0.0;
+    if (rate <= 0.0) return;
+    const float binW = (float) (rate / PostProcessor::kFftSize);
+    juce::Path path;
+    if (m_showAvg)
     {
-        plot.fillUnder (g, postPath, m_style.post, m_style.postFillAlpha);
-        plot.strokePost (g, postPath);
+        const auto pts = avgPoints (plot, m_behind->m_curves.avgPost, binW);
+        for (size_t i = 0; i < pts.size(); ++i)
+            if (i == 0) path.startNewSubPath (pts[i]); else path.lineTo (pts[i]);
     }
-    if (preStarted)
+    else
+        path = livePath (plot, m_behind->m_curves.post, binW, scope::plot::Plot::kBehindStroke);
+    plot.strokeBehind (g, path, m_behind->m_style);
+}
+
+std::vector<juce::Point<float>> SpectrumView::avgPoints (const scope::plot::Plot& plot, const Bins& avg, float binW) const
+{
+    std::vector<juce::Point<float>> pts;
+    pts.reserve (PostProcessor::kNumSpecBins);
+    for (int k = 1; k < PostProcessor::kNumSpecBins; ++k)
     {
-        plot.fillUnder (g, prePath, m_style.pre, m_style.preFillAlpha);
-        plot.strokePre (g, prePath);
+        const float freq = (float) k * binW;
+        if (freq < kMinFreq) continue;
+        if (freq > kMaxFreq) break;
+        pts.push_back ({ plot.x (freq),
+                         keepInWell (plot, juce::jlimit (kMinDb, kMaxDb, magToDb (smoothedAvg (avg, k))), kAvgStroke) });
     }
+    return pts;
 }
 
 // The long-term averages (5-bin smoothed rolling average), with the gap
 // between them filled.
 void SpectrumView::drawAverages (juce::Graphics& g, const scope::plot::Plot& plot, float binW) const
 {
-    auto freqToX = [&] (float f) -> float { return plot.x (f); };
-    auto keepIn  = [&] (float db, float width) -> float { return keepInWell (plot, db, width); };
-    constexpr float kAvgStroke = 1.5f;
-
-    std::vector<juce::Point<float>> postPts, prePts;
-    postPts.reserve (PostProcessor::kNumSpecBins);
-    prePts .reserve (PostProcessor::kNumSpecBins);
-
-    auto collectAvg = [&] (
-        const std::array<float, PostProcessor::kNumSpecBins>& avgBuf,
-        std::vector<juce::Point<float>>& pts)
-    {
-        for (int k = 1; k < PostProcessor::kNumSpecBins; ++k)
-        {
-            const float freq = (float) k * binW;
-            if (freq < kMinFreq) continue;
-            if (freq > kMaxFreq) break;
-            const float db = magToDb (smoothedAvg (avgBuf, k));
-            pts.push_back ({ freqToX (freq),
-                             keepIn (juce::jlimit (kMinDb, kMaxDb, db), kAvgStroke) });
-        }
-    };
-
-    collectAvg (m_curves.avgPost, postPts);
-    collectAvg (m_curves.avgPre,  prePts);
+    const auto postPts = avgPoints (plot, m_curves.avgPost, binW);
+    const auto prePts  = avgPoints (plot, m_curves.avgPre,  binW);
 
     // Fill region between post and pre averages (amber 15% opacity)
     if (!postPts.empty() && !prePts.empty())
@@ -492,7 +487,7 @@ juce::Rectangle<float> SpectrumView::drawLegend (juce::Graphics& g, const scope:
     constexpr float sw = 8.0f, sh = 8.0f, rowH = 13.0f;
     constexpr float kLegendW = 88.0f;
     constexpr float kCtrlBottom = (float) (ViewTheme::kPaddingSmall + ViewTheme::kButtonHeight);
-    const int   legendRows  = m_showAvg ? 4 : 2;
+    const int   legendRows  = (m_showAvg ? 4 : 2) + (m_behind != nullptr ? 1 : 0);
     const float legendH     = (float) legendRows * rowH + (float) (ViewTheme::kPaddingSmall * 2);
     const float legendPanelR = (float) getWidth() - (float) ViewTheme::kPaddingMid;
     const float legendPanelT = kCtrlBottom + 8.0f;
@@ -503,7 +498,7 @@ juce::Rectangle<float> SpectrumView::drawLegend (juce::Graphics& g, const scope:
     {
         const float lx = legendPanelL + (float) ViewTheme::kPaddingSmall;
         const float ly = legendPanelT + (float) ViewTheme::kPaddingSmall;
-        auto drawLegendRow = [&] (float row, juce::Colour swatch, const char* label)
+        auto drawLegendRow = [&] (float row, juce::Colour swatch, const juce::String& label)
         {
             const float ry = ly + row * rowH;
             g.setColour (swatch);
@@ -513,12 +508,19 @@ juce::Rectangle<float> SpectrumView::drawLegend (juce::Graphics& g, const scope:
                         juce::roundToInt (lx + sw + 4), juce::roundToInt (ry - 1),
                         60, 11, juce::Justification::centredLeft);
         };
-        drawLegendRow (0.0f, m_style.pre,  "Pre");    // the curves' own colours
-        drawLegendRow (1.0f, m_style.post, "Post");
+        const auto pre = scope::plot::preNameOr (m_style, "Pre"), post = scope::plot::postNameOr (m_style, "Post");
+        float row = 0.0f;
+        drawLegendRow (row++, m_style.pre,  pre);    // the curves' own colours
+        drawLegendRow (row++, m_style.post, post);
         if (m_showAvg)
         {
-            drawLegendRow (2.0f, m_style.preAverage,  "Pre Avg");
-            drawLegendRow (3.0f, m_style.postAverage, "Post Avg");
+            drawLegendRow (row++, m_style.preAverage,  pre + " Avg");
+            drawLegendRow (row++, m_style.postAverage, post + " Avg");
+        }
+        if (m_behind != nullptr)
+        {
+            const auto item = scope::plot::behindItem (m_behind->m_style);
+            drawLegendRow (row, item.colour, m_showAvg ? item.name + " Avg" : item.name);
         }
     }
     return legendRect;
@@ -617,8 +619,14 @@ SpectrumView::HoverText SpectrumView::hoverText (float hFreq, const HoverLevels&
     const auto pill = m_hoverPill;
     HoverText t;
     t.freq  = markerHz (hFreq);
-    t.post  = "Post: " + fmtDb (levels.postDb, postValid);
-    t.pre   = "Pre:  " + fmtDb (levels.preDb,  preValid);
+    t.post  = scope::plot::postNameOr (m_style, "Post") + ": " + fmtDb (levels.postDb, postValid);
+    t.pre   = (m_style.preName.isEmpty() ? juce::String ("Pre:  ") : m_style.preName + ": ") + fmtDb (levels.preDb,  preValid);
+    if (m_behind != nullptr)
+        if (const double rate = m_behind->m_proc.getSampleRate(); rate > 0.0)
+        {
+            const float db = m_behind->hoverLevels (juce::jlimit (1, PostProcessor::kNumSpecBins - 1, juce::roundToInt (hFreq * PostProcessor::kFftSize / rate))).postDb;
+            t.behind = scope::plot::behindItem (m_behind->m_style).name + ": " + fmtDb (db, db > kValidFloorDb);
+        }
     t.delta = pill.text;
     t.pillColour = pill.up ? m_style.post : m_style.gainChange;
     return t;
@@ -642,9 +650,9 @@ SpectrumView::TipBox SpectrumView::tipBox (const scope::plot::Plot& plot, float 
     const float postLineW  = tipTextWidth (t.post) + (showPill ? 6.0f + pillWidth (t) : 0.0f);
     const float preLineW   = tipTextWidth (t.pre);
     TipBox b;
-    b.contentW = juce::jmax (freqLineW, postLineW, preLineW);
+    b.contentW = juce::jmax (freqLineW, postLineW, preLineW, tipTextWidth (t.behind));
     b.w        = b.contentW + kTipPad * 2.0f;
-    b.h        = kTipPad + kTipLineH + kTipLineGap + kTipLineH + kTipPad;
+    b.h        = kTipPad + kTipLineH + kTipLineGap + kTipLineH + kTipPad + (t.behind.isNotEmpty() ? kTipLineGap : 0.0f);
 
     const float tty0 = py + 6.0f;
     auto tooltipOverlapsLegend = [&] (float tx) {
@@ -690,6 +698,11 @@ void SpectrumView::drawHoverTip (juce::Graphics& g, const scope::plot::Plot& plo
     // Pre dB value
     g.setColour (m_style.pre.withAlpha (0.9f));
     line (t.pre, postLineY + kTipLineGap);
+    if (t.behind.isNotEmpty())
+    {
+        g.setColour (m_behind->m_style.post);
+        line (t.behind, postLineY + 2.0f * kTipLineGap);
+    }
 }
 
 void SpectrumView::drawChangePill (juce::Graphics& g, const HoverText& t, float pillX, float postLineY) const
@@ -793,13 +806,14 @@ scope::exporting::Table SpectrumView::exportTable() const
         auto& c = t.add (name).values;
         for (size_t i = 0; i < bins.size(); ++i) c[i] = value (bins[i]);
     };
-    column ("Pre (dB)",  [&] (int k) { return db (m_curves.pre [(size_t) k]); });
-    column ("Post (dB)", [&] (int k) { return db (m_curves.post[(size_t) k]); });
+    const auto pre = scope::plot::preNameOr (m_style, "Pre"), post = scope::plot::postNameOr (m_style, "Post");
+    column (pre + " (dB)",  [&] (int k) { return db (m_curves.pre [(size_t) k]); });
+    column (post + " (dB)", [&] (int k) { return db (m_curves.post[(size_t) k]); });
     if (m_showAvg)
     {
         auto avg = [&] (const auto& buf, int k) { return db (smoothedAvg (buf, k)); };   // as drawn
-        column ("Pre average (dB)",  [&] (int k) { return avg (m_curves.avgPre,  k); });
-        column ("Post average (dB)", [&] (int k) { return avg (m_curves.avgPost, k); });
+        column (pre + " average (dB)",  [&] (int k) { return avg (m_curves.avgPre,  k); });
+        column (post + " average (dB)", [&] (int k) { return avg (m_curves.avgPost, k); });
     }
     return t;
 }

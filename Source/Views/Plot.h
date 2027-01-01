@@ -57,6 +57,12 @@ struct PlotStyle
     // A readout table's box, and a line where a scale changes meaning.
     juce::Colour readout, readoutBorder, threshold;
     float        chipRadius = 8.0f;
+    // What the plots call the track and the plugin; empty, each tab uses its
+    // own words. postDashed: the plugin's curve is dashed, so two plugins in
+    // one plot are told apart without their colours. A short word each: they
+    // go where "Pre" and "Post" do, in boxes that size.
+    juce::String preName, postName;
+    bool         postDashed = false;
     juce::Font   valueFont { juce::FontOptions() }, messageFont { juce::FontOptions() };
 };
 
@@ -77,6 +83,14 @@ struct PlotGeometry
 // own); stored curves in one colour are told apart by it.
 struct LegendItem { juce::String name; juce::Colour colour; bool dashed = false; int dash = 0; };
 constexpr int kNumDashes = 5;   // four slots, past a tab's own reference line
+constexpr int kPostDash = kNumDashes;   // PlotStyle::postDashed's own
+
+// The names a style gives its series, or a tab's own.
+inline juce::String preNameOr  (const PlotStyle& s, const juce::String& own) { return s.preName.isNotEmpty()  ? s.preName  : own; }
+inline juce::String postNameOr (const PlotStyle& s, const juce::String& own) { return s.postName.isNotEmpty() ? s.postName : own; }
+// The plugin's legend entry, and the one of a plugin drawn behind it, by that one's style.
+inline LegendItem postItem (const PlotStyle& s, const juce::String& own) { return { postNameOr (s, own), s.post, s.postDashed, kPostDash }; }
+inline LegendItem behindItem (const PlotStyle& theirs) { return postItem (theirs, "Other plugin"); }
 
 class Plot
 {
@@ -147,6 +161,12 @@ public:
     void strokeReference (juce::Graphics&, const juce::Path&) const;   // dashed
     void strokeReference (juce::Graphics&, const juce::Path&, juce::Colour, int dash = 0) const;   // dashed, in its own colour and pattern
     void strokeLine      (juce::Graphics&, const juce::Path&, juce::Colour, float width, bool glow) const;
+    // The plugin's curve in a colour and width of the view's: dashed where the style says so.
+    void strokeLive      (juce::Graphics&, const juce::Path&, juce::Colour, float width, bool glow) const;
+    // Another plugin's curve, by its own style: thinner and fainter, so this one's reads first.
+    static constexpr float kBehindStroke = 1.25f, kBehindAlpha = 0.8f;
+    void strokeBehind    (juce::Graphics& g, const juce::Path& p, const PlotStyle& theirs) const { strokeBehind (g, p, theirs, theirs.post); }
+    void strokeBehind    (juce::Graphics&, const juce::Path&, const PlotStyle& theirs, juce::Colour) const;   // a second curve of its own
     void fillUnder       (juce::Graphics&, const juce::Path&, juce::Colour, float alpha) const;
 
     // The cursor: a hairline across the well, a dot per series, and the readout
@@ -165,6 +185,9 @@ public:
     static juce::Rectangle<float> cursorBoxBounds (float cx, float top, float boxW, int rows, float flipRight, float left);
 
 private:
+    enum class Dashed { live, stored };   // a live one's dashes grow where it is as jagged as noise
+    void strokeDashed (juce::Graphics&, const juce::Path&, juce::Colour, float width, int dash, Dashed) const;
+
     const PlotStyle&       m_style;
     PlotGeometry           m_geo;
     juce::Rectangle<float> m_area, m_rect;

@@ -112,7 +112,13 @@ void StereoView::drawLane (juce::Graphics& g, juce::Rectangle<float> area, const
         const auto t = splitAtBar (spec.title);
         lane.drawTitle (g, area.withHeight (13.0f), t.first, t.second);
     }
-    if (spec.legend) drawLaneKey (g, area, m.plot);
+    if (spec.legend && m_style.postName.isEmpty() && m_behind == nullptr) drawLaneKey (g, area, m.plot);
+    else if (spec.legend)
+    {
+        std::vector<scope::plot::LegendItem> items { { scope::plot::preNameOr (m_style, "Pre"), m_style.pre }, scope::plot::postItem (m_style, "Post") };
+        if (m_behind != nullptr) items.push_back (scope::plot::behindItem (m_behind->m_style));
+        lane.drawLegend (g, items, area.withHeight (13.0f).withRight (m.plot.getRight()));
+    }
     lane.drawWell (g);
     g.setFont (m_style.tickFont);
     drawCautionZone (g, m, spec);
@@ -242,6 +248,19 @@ StereoView::LanePoints StereoView::lanePoints (const LaneMap& m, double binW,
     return pts;
 }
 
+// The other plugin's curve in this lane: the width in the upper, the correlation in the lower.
+juce::Path StereoView::behindPath (const LaneMap& m, const LaneSpec& spec) const
+{
+    juce::Path path;
+    if (m_behind == nullptr || ! m_behind->m_st.stereoSource) return path;
+    const double binW = scope::rateOrFallback (m_behind->m_proc.getSampleRate()) / (double) PostProcessor::kFftSize;
+    const auto pts = spec.legend ? m_behind->lanePoints (m, binW, m_behind->m_dWidthPre, m_behind->m_dWidthPost)
+                                 : m_behind->lanePoints (m, binW, m_behind->m_dCorrPre,  m_behind->m_dCorrPost);
+    for (size_t i = 0; i < pts.post.size(); ++i)
+        if (i == 0) path.startNewSubPath (pts.post[i]); else path.lineTo (pts.post[i]);
+    return path;
+}
+
 // The traces, inside the well: the change between them filled, Pre dim
 // under Post bright, and the zoom band.
 void StereoView::drawLaneCurves (juce::Graphics& g, const LaneMap& m, const LaneSpec& spec, const LanePoints& pts) const
@@ -280,6 +299,7 @@ void StereoView::drawLaneCurves (juce::Graphics& g, const LaneMap& m, const Lane
 
     if (pts.pre.size() > 1)
         m.lane.strokePre (g, pPre);
+    if (const auto theirs = behindPath (m, spec); ! theirs.isEmpty()) m.lane.strokeBehind (g, theirs, m_behind->m_style);
     if (haveBoth)
         m.lane.strokePost (g, pPost);
     m_zoom.drawBand (g, m.lane);
@@ -299,8 +319,15 @@ void StereoView::drawLaneCursor (juce::Graphics& g, const LaneMap& m, const Lane
     if (! m_st.valid[(size_t) k]) return;
     juce::StringArray rows;
     rows.add (ViewTheme::fmtHzCursor (f));
-    rows.add ("Post " + juce::String (post[(size_t) k], 2) + unit);
-    rows.add ("Pre  " + juce::String (pre [(size_t) k], 2) + unit);
+    rows.add (scope::plot::postNameOr (m_style, "Post") + " " + juce::String (post[(size_t) k], 2) + unit);
+    rows.add ((m_style.preName.isEmpty() ? juce::String ("Pre  ") : m_style.preName + " ") + juce::String (pre [(size_t) k], 2) + unit);
+    if (m_behind != nullptr)
+    {
+        const auto& theirs = spec.legend ? m_behind->m_dWidthPost : m_behind->m_dCorrPost;
+        const int at = (int) std::lround (f * PostProcessor::kFftSize / scope::rateOrFallback (m_behind->m_proc.getSampleRate()));
+        if (at >= 1 && at < kBins && m_behind->m_st.valid[(size_t) at])
+            rows.add (scope::plot::behindItem (m_behind->m_style).name + " " + juce::String (theirs[(size_t) at], 2) + unit);
+    }
     m.lane.drawCursorLine (g, cx, { { m.y (post[(size_t) k]), m_style.post } });
     m.lane.drawCursorBox (g, cx, plot.getY() + 6.0f, scope::plot::Plot::kFixedCursorBoxW, rows, m_cursor.locked, plot.getRight());
 }
@@ -433,9 +460,9 @@ void StereoView::drawReadouts (juce::Graphics& g, juce::Rectangle<float> area) c
 
     g.setFont (m_style.legendFont);
     g.setColour (m_style.legendText);
-    g.drawText ("PRE",  lx + lw / 3,     y, lw / 3, 12, juce::Justification::centredRight);
+    g.drawText (scope::plot::preNameOr (m_style, "PRE"),  lx + lw / 3,     y, lw / 3, 12, juce::Justification::centredRight);
     g.setColour (m_style.post);
-    g.drawText ("POST", lx + lw * 2 / 3, y, lw / 3, 12, juce::Justification::centredRight);
+    g.drawText (scope::plot::postNameOr (m_style, "POST"), lx + lw * 2 / 3, y, lw / 3, 12, juce::Justification::centredRight);
     y += 16;
 
     const auto& r = m_readout;
@@ -646,9 +673,10 @@ scope::exporting::Table StereoView::exportTable() const
         for (size_t i = 0; i < bins.size(); ++i)
             if (m_st.valid[(size_t) bins[i]]) c[i] = a[(size_t) bins[i]];
     };
-    column ("Pre width (dB)",     m_dWidthPre);
-    column ("Post width (dB)",    m_dWidthPost);
-    column ("Pre correlation",    m_dCorrPre);
-    column ("Post correlation",   m_dCorrPost);
+    const auto pre = scope::plot::preNameOr (m_style, "Pre"), post = scope::plot::postNameOr (m_style, "Post");
+    column (pre + " width (dB)",     m_dWidthPre);
+    column (post + " width (dB)",    m_dWidthPost);
+    column (pre + " correlation",    m_dCorrPre);
+    column (post + " correlation",   m_dCorrPost);
     return t;
 }

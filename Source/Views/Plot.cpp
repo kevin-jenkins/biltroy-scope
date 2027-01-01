@@ -37,10 +37,10 @@ constexpr float kRefDash[]  = { 6.0f, 4.0f };
 // The reference patterns, kRefDash first: dots, long-and-dot, long and
 // sparse dots stay apart at a glance and in greyscale.
 struct DashPattern { float d[4]; int n; };
-constexpr DashPattern kRefDashes[kNumDashes] { { { 6.0f, 4.0f }, 2 }, { { 2.0f, 3.0f }, 2 },
+constexpr DashPattern kRefDashes[kNumDashes + 1] { { { 6.0f, 4.0f }, 2 }, { { 2.0f, 3.0f }, 2 },
                                                { { 10.0f, 3.0f, 2.0f, 3.0f }, 4 }, { { 14.0f, 6.0f }, 2 },
-                                               { { 1.0f, 5.0f }, 2 } };
-const DashPattern& refDash (int i) { return kRefDashes[(size_t) juce::jlimit (0, kNumDashes - 1, i)]; }
+                                               { { 1.0f, 5.0f }, 2 }, { { 9.0f, 4.0f }, 2 } };   // kPostDash last
+const DashPattern& refDash (int i) { return kRefDashes[(size_t) juce::jlimit (0, kPostDash, i)]; }
 } // namespace
 
 void Plot::drawWell (juce::Graphics& g) const
@@ -356,7 +356,20 @@ void Plot::strokePre (juce::Graphics& g, const juce::Path& p) const
 
 void Plot::strokePost (juce::Graphics& g, const juce::Path& p) const
 {
-    strokeLine (g, p, m_style.post, m_style.postStroke, m_style.glow);
+    strokeLive (g, p, m_style.post, m_style.postStroke, m_style.glow);
+}
+
+void Plot::strokeLive (juce::Graphics& g, const juce::Path& p, juce::Colour c, float width, bool glow) const
+{
+    if (m_style.postDashed) strokeDashed (g, p, c, width, kPostDash, Dashed::live);
+    else                    strokeLine (g, p, c, width, glow);
+}
+
+void Plot::strokeBehind (juce::Graphics& g, const juce::Path& p, const PlotStyle& theirs, juce::Colour own) const
+{
+    const auto c = own.withMultipliedAlpha (kBehindAlpha);
+    if (theirs.postDashed) strokeDashed (g, p, c, kBehindStroke, kPostDash, Dashed::live);
+    else                   strokeLine (g, p, c, kBehindStroke, false);
 }
 
 void Plot::strokeReference (juce::Graphics& g, const juce::Path& p) const
@@ -364,24 +377,86 @@ void Plot::strokeReference (juce::Graphics& g, const juce::Path& p) const
     strokeReference (g, p, m_style.reference);
 }
 
+void Plot::strokeReference (juce::Graphics& g, const juce::Path& p, juce::Colour c, int dash) const
+{
+    strokeDashed (g, p, c, m_style.referenceStroke, juce::jmin (dash, kNumDashes - 1), Dashed::stored);   // kPostDash is no stored curve's
+}
+
+namespace
+{
+// A curve as jagged as noise is hundreds of times as long as it is wide, and
+// dashed along all of that it is thousands of specks: slow to draw in a
+// window, and not seen as dashes. Its dashes grow with it past this many times.
+constexpr float kFullDashLength = 5.0f;
+
+constexpr float kPastWell = 20.0f;   // kept of a curve that runs on past the well's edges, which clip it
+
+// The part of a segment inside an area, as how far along it that starts and ends; none when it ends first.
+juce::Range<float> partWithin (juce::Rectangle<float> area, juce::Point<float> a, juce::Point<float> b)
+{
+    float from = 0.0f, to = 1.0f;
+    auto cut = [&] (float at, float by, float lo, float hi)
+    {
+        if (juce::exactlyEqual (by, 0.0f)) { if (at < lo || at > hi) to = 0.0f; return; }
+        from = juce::jmax (from, juce::jmin ((lo - at) / by, (hi - at) / by));
+        to   = juce::jmin (to,   juce::jmax ((lo - at) / by, (hi - at) / by));
+    };
+    cut (a.x, b.x - a.x, area.getX(), area.getRight());
+    cut (a.y, b.y - a.y, area.getY(), area.getBottom());
+    return from < to ? juce::Range<float> (from, to) : juce::Range<float>();
+}
+
+// What shows of a curve zoomed in on: the rest would be dashed too, unseen.
+juce::Path shownOf (const juce::Path& p, juce::Rectangle<float> area)
+{
+    if (area.contains (p.getBounds())) return p;
+    juce::Path shown;
+    bool open = false;
+    juce::Point<float> last;
+    for (juce::PathFlatteningIterator it (p); it.next();)
+    {
+        const juce::Point<float> a (it.x1, it.y1), b (it.x2, it.y2);
+        const auto part = a.isFinite() && b.isFinite() ? partWithin (area, a, b) : juce::Range<float>();
+        if (! open || part.getStart() > 0.0f || a != last) { if (! part.isEmpty()) shown.startNewSubPath (a + (b - a) * part.getStart()); }
+        if (! part.isEmpty()) shown.lineTo (a + (b - a) * part.getEnd());
+        open = part.getEnd() >= 1.0f;
+        last = b;
+    }
+    return shown;
+}
+
+float dashScale (const juce::Path& p, float length)
+{
+    const auto b = p.getBounds();
+    return juce::jmax (1.0f, length / (kFullDashLength * juce::jmax (1.0f, b.getWidth(), b.getHeight())));
+}
+} // namespace
+
 // Each sub-path dashed on its own: createDashedStroke over the whole path
 // can join one sub-path's end to the next's start with a solid line, which
 // would bridge a curve's break (a bin not trusted, a harmonic not read).
-void Plot::strokeReference (juce::Graphics& g, const juce::Path& p, juce::Colour c, int dash) const
+void Plot::strokeDashed (juce::Graphics& g, const juce::Path& p, juce::Colour c, float width, int dash, Dashed curve) const
 {
     const WellClip clip (*this, g);
-    const juce::PathStrokeType stroke (m_style.referenceStroke);
+    const juce::PathStrokeType stroke (width);
     const auto& pat = refDash (dash);
     juce::Path dashed, part;
     auto flush = [&]
     {
         if (part.isEmpty()) return;
         juce::Path d;
-        stroke.createDashedStroke (d, part, pat.d, pat.n);
+        if (const float length = part.getLength(); std::isfinite (length))   // one that isn't would be dashed for ever
+        {
+            auto lengths = pat;
+            if (curve == Dashed::live)
+                for (auto& x : lengths.d) x *= dashScale (part, length);
+            stroke.createDashedStroke (d, part, lengths.d, lengths.n);
+        }
         dashed.addPath (d);
         part.clear();
     };
-    for (juce::Path::Iterator it (p); it.next();)
+    const auto shown = curve == Dashed::live ? shownOf (p, m_rect.expanded (kPastWell)) : p;
+    for (juce::Path::Iterator it (shown); it.next();)
     {
         switch (it.elementType)
         {

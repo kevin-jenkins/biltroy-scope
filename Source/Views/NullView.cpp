@@ -159,6 +159,7 @@ void NullView::paint (juce::Graphics& g)
     else          drawFixedGrid (g, m);
     if (! showing()) { drawEmpty (g, m); return; }
     drawTrace (g, m);
+    m.well.drawLegend (g, legend());
     m_zoom.drawNote (g, m.well);   // under the cursor's box
     drawCursor (g, m);
 }
@@ -170,7 +171,7 @@ void NullView::drawFrame (juce::Graphics& g, const Mapping& m) const
     // The curve is the difference left after matching delay AND gain: say so,
     // since the fitted gain comes from the music.
     m.well.drawTitle (g, { px - 40.0f, py - 16.0f, pw + 40.0f, 13.0f },
-                      "What the plugin changed",
+                      m_title,
                       "what's left after matching delay and level, in dB");
     m.well.drawWell (g);
     drawNote (g);
@@ -181,6 +182,7 @@ void NullView::drawFrame (juce::Graphics& g, const Mapping& m) const
 // the buttons and in Solo's amber.
 void NullView::drawNote (juce::Graphics& g) const
 {
+    if (! m_listenBtn.isVisible()) return;
     const bool soloing = m_listenBtn.isAmber();
     g.setFont (m_style.messageFont);
     g.setColour (soloing ? scope::theme::colour (biltroy::theme::colour::accent::warning) : m_style.legendText);
@@ -241,7 +243,7 @@ void NullView::drawEmpty (juce::Graphics& g, const Mapping& m) const
 }
 
 // Thousands of bins onto a few hundred pixels, a point per pixel column.
-void NullView::drawTrace (juce::Graphics& g, const Mapping& m) const
+juce::Path NullView::tracePath (const Mapping& m) const
 {
     const float px = m.plot.getX();
     const auto& v = m_res.relativeDb;
@@ -255,8 +257,21 @@ void NullView::drawTrace (juce::Graphics& g, const Mapping& m) const
         const float x = px + (float) c.column + 0.5f, y = traceY (c.db);
         if (! started) { path.startNewSubPath (x, y); started = true; } else path.lineTo (x, y);
     }
+    return path;
+}
+
+std::vector<scope::plot::LegendItem> NullView::legend() const
+{
+    if (m_behind == nullptr) return {};
+    return { scope::plot::postItem (m_style, "Your plugin"), scope::plot::behindItem (m_behind->m_style) };
+}
+
+void NullView::drawTrace (juce::Graphics& g, const Mapping& m) const
+{
+    const auto path = tracePath (m);
     juce::Graphics::ScopedSaveState inWell (g);
     m.well.clipToWell (g);
+    if (m_behind != nullptr && m_behind->showing()) m.well.strokeBehind (g, m_behind->tracePath (m), m_behind->m_style);
     m.well.strokePost (g, path);   // the style's Post width and glow
     m_zoom.drawBand (g, m.well);
 }
@@ -282,7 +297,13 @@ void NullView::drawCursor (juce::Graphics& g, const Mapping& m) const
     m.well.drawCursorDots (g, cx, { { m.inside (m.y (v[k]), 3.0f), m_style.post } });
     juce::StringArray rows;
     rows.add (ViewTheme::fmtHz (f));
-    rows.add (juce::String (v[k], 1) + " dB");
+    rows.add ((m_behind != nullptr ? scope::plot::postNameOr (m_style, "Your plugin") + "  " : juce::String()) + juce::String (v[k], 1) + " dB");
+    if (m_behind != nullptr && m_behind->showing())
+    {
+        const auto& r = m_behind->m_res;
+        const auto at = (size_t) juce::jlimit (1, (int) r.relativeDb.size() - 1, (int) std::lround (f * scope::NullEngine::kFftSize / r.sampleRate));
+        rows.add (scope::plot::behindItem (m_behind->m_style).name + "  " + juce::String (r.relativeDb[at], 1) + " dB");
+    }
     m.well.drawCursorBox (g, cx, py + 6.0f, scope::plot::Plot::kFixedCursorBoxW, rows, m_cursor.locked, px + pw);
 }
 

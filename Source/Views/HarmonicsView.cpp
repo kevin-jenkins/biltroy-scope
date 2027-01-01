@@ -378,6 +378,7 @@ scope::plot::Plot HarmonicsView::plot() const
         float lowest = 0.0f;
         if (preRead())  lowest = juce::jmin (lowest, floorRelDb (m_res.pre));
         if (postRead()) lowest = juce::jmin (lowest, floorRelDb (m_res.post));
+        if (m_behind != nullptr && m_behind->postRead()) lowest = juce::jmin (lowest, m_behind->floorRelDb (m_behind->m_res.post));
         lo = juce::jlimit (kAxisFloorDb, kAxisTopFloorDb, std::floor ((lowest - 10.0f) / 20.0f) * 20.0f);
     }
     return { m_style, geo, area, m_zoom.x (scope::plot::Axis::linear (0.5, kCols + 0.5)), m_zoom.y (scope::plot::Axis::linear (lo, 0.0)) };
@@ -385,7 +386,8 @@ scope::plot::Plot HarmonicsView::plot() const
 
 std::vector<scope::plot::LegendItem> HarmonicsView::legend() const
 {
-    std::vector<scope::plot::LegendItem> items { { kPreName, m_style.pre }, { kPostName, m_style.post } };
+    std::vector<scope::plot::LegendItem> items { { kPreName, m_style.pre }, { scope::plot::postNameOr (m_style, kPostName), m_style.post } };
+    if (m_behind != nullptr) items.push_back ({ scope::plot::behindItem (m_behind->m_style).name, m_behind->m_style.post });   // bars: no dashes
     const auto refs = m_slots.legend (m_style.reference, [] (const scope::refs::Curve& c) { return drawable (c); });
     items.insert (items.end(), refs.begin(), refs.end());
     return items;
@@ -457,6 +459,21 @@ juce::Rectangle<float> HarmonicsView::barRect (const scope::plot::Plot& p, int h
     const float x = post ? left + preW + gap : left, w = post ? postW : preW;
     const float top = juce::jlimit (p.rect().getY(), p.rect().getBottom(), p.y (db));
     return { x, top, w, p.rect().getBottom() - top };
+}
+
+juce::Rectangle<float> HarmonicsView::behindBarRect (const scope::plot::Plot& p, int h, float db) const
+{
+    const auto own = barRect (p, h, true, db), pre = barRect (p, h, false, db);
+    return own.withX (own.getRight() + (own.getX() - pre.getRight())).withWidth (pre.getWidth());
+}
+
+void HarmonicsView::drawBehind (juce::Graphics& g, const scope::plot::Plot& p) const
+{
+    if (m_behind == nullptr || ! m_behind->postRead()) return;
+    const auto& theirs = m_behind->m_res.post;
+    g.setColour (m_behind->m_style.post);
+    for (int h = 0; h < kNumH; ++h)
+        if (theirs.amp[h] > 0.0) g.fillRect (behindBarRect (p, h, m_behind->relDb (theirs, h)));
 }
 
 void HarmonicsView::drawBars (juce::Graphics& g, const scope::plot::Plot& p) const
@@ -692,7 +709,7 @@ juce::StringArray HarmonicsView::readoutRows (int h) const
     if (h == kAliasCol)   // the aliasing: each side's total, then the plugin's loudest peaks
     {
         rows.add ("Aliasing  (harmonics past Nyquist, folded back)");
-        rows.add (juce::String (kPostName) + "  " + aliasText (m_res.post, postRead()));
+        rows.add (scope::plot::postNameOr (m_style, kPostName) + "  " + aliasText (m_res.post, postRead()));
         rows.add (juce::String (kPreName) + "  " + aliasText (m_res.pre, preRead()));
         if (postRead() && m_res.post.aliasBlind)
             rows.add ("At this tone they land on its harmonics: " + blindAdvice());
@@ -717,7 +734,7 @@ juce::StringArray HarmonicsView::readoutRows (int h) const
     }
     const double f = (m_res.toneHz > 0.0 ? m_res.toneHz : m_toneFreq) * (h + 1);
     rows.add (harmonicName (h) + (h == 0 ? juce::String() : juce::String (" harmonic")) + "  " + hzText (f));
-    auto side = [h] (const char* name, const scope::analysis::Harmonics& s, int frames, bool read)
+    auto side = [h] (const juce::String& name, const scope::analysis::Harmonics& s, int frames, bool read)
     {
         auto v = harmDbStr (s, h, frames);
         if (read && s.amp[h] > 0.0)
@@ -727,9 +744,11 @@ juce::StringArray HarmonicsView::readoutRows (int h) const
         }
         else if (s.amp[h] > 0.0 && frames > 0 && s.inBand[h])
             v += " dBFS";   // no tone to measure against: the level alone
-        return juce::String (name) + "  " + v;
+        return name + "  " + v;
     };
-    rows.add (side (kPostName, m_res.post, m_res.frames, postRead()));
+    rows.add (side (scope::plot::postNameOr (m_style, kPostName), m_res.post, m_res.frames, postRead()));
+    if (m_behind != nullptr)
+        rows.add (side (scope::plot::behindItem (m_behind->m_style).name, m_behind->m_res.post, m_behind->m_res.frames, m_behind->postRead()));
     rows.add (side (kPreName, m_res.pre, m_res.preFrames, preRead()));
     return rows;
 }
@@ -786,6 +805,7 @@ void HarmonicsView::paint (juce::Graphics& g)
     {
         const scope::plot::Plot::WellClip clip (p, g);
         drawBars (g, p);
+        drawBehind (g, p);
         drawStored (g, p);
         drawFloor (g, p);
         drawBarLabels (g, p);
@@ -891,9 +911,9 @@ int HarmonicsView::drawThdRows (juce::Graphics& g, Column col, int y) const
     drawSectionTitle (g, col, y, "DISTORTION (THD)");
     y += 14;
     // THD is a ratio to the tone: none without one standing clear of the floor.
-    drawReadoutRow (g, col, y, "Pre", fmtThd (m_res.pre, preRead()), m_style.panelText);
+    drawReadoutRow (g, col, y, toneLabel(), fmtThd (m_res.pre, preRead()), m_style.panelText);
     y += kReadoutRowH;
-    drawReadoutRow (g, col, y, "Post", fmtThd (m_res.post, postRead()), m_style.post);
+    drawReadoutRow (g, col, y, scope::plot::postNameOr (m_style, "Post"), fmtThd (m_res.post, postRead()), m_style.post);
     return y + kReadoutRowH + 4;
 }
 
@@ -901,14 +921,14 @@ int HarmonicsView::drawThdRows (juce::Graphics& g, Column col, int y) const
 // nothing in between); Post near it is marked by the engine.
 int HarmonicsView::drawThdnRows (juce::Graphics& g, Column col, int y) const
 {
-    drawSectionTitle (g, col, y, "THD+N  (Pre is the floor)");
+    drawSectionTitle (g, col, y, "THD+N  (" + toneLabel() + " is the floor)");
     y += 14;
     const auto lab = thdnLabel();
-    drawReadoutRow (g, col, y, "Pre", lab.pre, m_style.panelText);
+    drawReadoutRow (g, col, y, toneLabel(), lab.pre, m_style.panelText);
     y += kReadoutRowH;
     const bool marked = lab.mark.isNotEmpty();
     // The value starts right of the mark, so the two never overlap.
-    drawReadoutRow (g, col, y, "Post", lab.post, marked ? m_style.legendText : m_style.post, kMarkedValueX);
+    drawReadoutRow (g, col, y, scope::plot::postNameOr (m_style, "Post"), lab.post, marked ? m_style.legendText : m_style.post, kMarkedValueX);
     if (marked)
     {
         g.setFont (m_style.legendFont);
@@ -1021,8 +1041,8 @@ scope::exporting::Table HarmonicsView::exportTable() const
         for (int h = 0; h < kNumH; ++h)
             if (read && r.amp[h] > 0.0) c[(size_t) h] = relDb (r, h);
     };
-    side ("Test tone alone (dB re tone)",     m_res.pre,  preRead());
-    side ("Through your plugin (dB re tone)", m_res.post, postRead());
+    side (juce::String (kPreName) + " (dB re tone)",     m_res.pre,  preRead());
+    side (scope::plot::postNameOr (m_style, kPostName) + " (dB re tone)", m_res.post, postRead());
     for (const auto& c : m_slots.slots())
         if (drawable (c))
         {
@@ -1126,7 +1146,7 @@ scope::exporting::Table HarmonicsView::scanTable() const
 
 void HarmonicsView::saveState (juce::ValueTree& v) const
 {
-    v.setProperty ("aliasScan", m_scanMode, nullptr);
+    v.setProperty (kScanModeKey, m_scanMode, nullptr);
     // The level the steps were played at; none without steps.
     if (m_scan.steps().empty()) v.removeProperty ("aliasScanLevelDb", nullptr);
     else                        v.setProperty ("aliasScanLevelDb", m_scan.levelDb(), nullptr);
@@ -1144,7 +1164,7 @@ void HarmonicsView::loadState (const juce::ValueTree& v)
     auto steps = scope::aliasscan::fromString (v["aliasScanSteps"].toString());
     scope::aliasscan::applyAudible (steps, v["aliasScanAudibleDb"].toString());
     m_scan.setSteps (std::move (steps), std::isfinite (level) ? juce::jlimit (-48.0, 0.0, level) : -6.0);
-    setScanMode ((bool) v.getProperty ("aliasScan", false));
+    setScanMode (savedScanMode (v));
 }
 
 scope::plot::Plot HarmonicsView::scanPlot() const
@@ -1190,7 +1210,7 @@ void HarmonicsView::paintScan (juce::Graphics& g, const scope::plot::Plot& p) co
     }
     if (v.onset >= 0) p.drawMark (g, steps[(size_t) v.onset].hz, "starts");
     if (m_scan.running()) p.drawMark (g, m_scan.wantHz(), as::hzText (m_scan.wantHz()));
-    p.drawLegend (g, { { kPostName, m_style.post } });
+    p.drawLegend (g, { { scope::plot::postNameOr (m_style, kPostName), m_style.post } });
     drawScanPanel (g, p);
 }
 

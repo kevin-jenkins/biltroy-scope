@@ -176,6 +176,7 @@ void ImdView::drawSpectra (juce::Graphics& g, const scope::plot::Plot& p) const
     juce::Graphics::ScopedSaveState clip (g);
     p.clipToWell (g);
     if (m_res.preFrames > 0) p.strokePre  (g, spectrumPath (p, m_res.specPreDb));
+    if (m_behind != nullptr && m_behind->m_res.frames > 0) p.strokeBehind (g, m_behind->spectrumPath (p, m_behind->m_res.specPostDb), m_behind->m_style);
     if (m_res.frames > 0)    p.strokePost (g, spectrumPath (p, m_res.specPostDb));
 }
 
@@ -267,9 +268,9 @@ void ImdView::drawReadouts (juce::Graphics& g, const scope::plot::Plot& p) const
     int y = panel.getY() + 8;
     drawRow (g, lx, rx, y, juce::String ("IMD  ") + standard().name, {}, m_style.panelText);
     y += kRowStep;
-    drawRow (g, lx, rx, y, "Post", postText(), m_style.post);   // as the Harmonics panel's rows
+    drawRow (g, lx, rx, y, scope::plot::postNameOr (m_style, "Post"), postText(), m_style.post);   // as the Harmonics panel's rows
     y += kRowStep;
-    drawRow (g, lx, rx, y, "Pre", preText(), m_style.panelText);
+    drawRow (g, lx, rx, y, m_style.preName.isEmpty() ? "Pre" : "Tones", preText(), m_style.panelText);
     y += kRowStep + 4;
     g.setColour (m_style.panelBorder);
     g.drawHorizontalLine (y, (float) lx, (float) rx);
@@ -354,7 +355,8 @@ void ImdView::paint (juce::Graphics& g)
     }
     drawSpectra (g, p);
     drawProducts (g, p);
-    const std::vector<scope::plot::LegendItem> legend { { kPreName, m_style.pre }, { kPostName, m_style.post } };
+    std::vector<scope::plot::LegendItem> legend { { kPreName, m_style.pre }, scope::plot::postItem (m_style, kPostName) };
+    if (m_behind != nullptr) legend.push_back (scope::plot::behindItem (m_behind->m_style));
     p.drawLegend (g, legend);
     m_zoom.drawNote (g, p, { p.legendBounds (legend) });
     drawBadge (g);
@@ -383,7 +385,7 @@ scope::exporting::Table ImdView::exportTable() const
         for (int k = k0; k <= k1 && k < (int) db.size(); ++k)
             c[(size_t) (k - k0)] = juce::jlimit (lo, 0.0, (double) db[(size_t) k]);   // as drawn: floored at the axis
     };
-    side ("Pre (dBFS)",  m_res.specPreDb,  m_res.preFrames > 0);
-    side ("Post (dBFS)", m_res.specPostDb, m_res.frames > 0);
+    side ((m_style.preName.isEmpty() ? juce::String ("Pre") : juce::String (kPreName)) + " (dBFS)",  m_res.specPreDb,  m_res.preFrames > 0);
+    side (scope::plot::postNameOr (m_style, "Post") + " (dBFS)", m_res.specPostDb, m_res.frames > 0);
     return t;
 }

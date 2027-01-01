@@ -220,11 +220,12 @@ scope::exporting::Table OscilloscopeView::curveTable() const
                    { "Pairs thinner at trim (samples)", hasThinnerTrim() ? juce::String (m_thinnerTrim) : juce::String() },
                    { "Trim (samples)", juce::String (m_trim) },
                    { "Samples per point", juce::String (scope::waveshaper::strideFor (shownCount())) } };
-    t.xName = "Into your plugin";
+    t.xName = scope::plot::preNameOr (m_style, "Into your plugin");
     if (! curveReady()) return t;
     for (const auto& p : m_points) t.x.push_back (p.in);
-    t.add ("Out of your plugin, left");
-    t.add ("Out of your plugin, right");   // added both before either is filled: add() may move them
+    const auto out = scope::plot::postNameOr (m_style, "Out of your plugin");
+    t.add (out + ", left");
+    t.add (out + ", right");   // added both before either is filled: add() may move them
     for (size_t i = 0; i < m_points.size(); ++i) t.columns[i < m_rightFrom ? 0 : 1].values[i] = m_points[i].out;
     return t;
 }

@@ -177,6 +177,16 @@ static const juce::Identifier kWidthKey ("width"), kHeightKey ("height");
 
 bool PostTabs::pushState (int windowW, int windowH)
 {
+    auto ui = options();
+    ui.setProperty (kWidthKey,  windowW, nullptr);
+    ui.setProperty (kHeightKey, windowH, nullptr);
+    // Refused if a host load arrived since we last applied one (this editor's
+    // tree is then stale); the timer applies the load first.
+    return m_proc.setUiStateFromEditor (ui, m_stateGen);
+}
+
+juce::ValueTree PostTabs::options()
+{
     juce::ValueTree ui ("UI");
     ui.setProperty ("tab",    kTabs[juce::jlimit (0, TabCount - 1, m_activeTab)].key, nullptr);
     ui.setProperty ("toneHz", m_toneFreq,  nullptr);
@@ -188,8 +198,6 @@ bool PostTabs::pushState (int windowW, int windowH)
     ui.setProperty (kKernelOrderKey, m_proc.getHammersteinOrder(), nullptr);
     for (int i = 0; i < kNumWaves; ++i)
         if (kWaves[i] == m_wave) ui.setProperty ("wave", kWaveKeys[i], nullptr);
-    ui.setProperty (kWidthKey,  windowW, nullptr);
-    ui.setProperty (kHeightKey, windowH, nullptr);
     auto child = [&ui] (const char* name) { juce::ValueTree t (name); ui.appendChild (t, nullptr); return t; };
     { auto t = child ("Spectrum");    m_specView    .saveState (t); }
     { auto t = child ("Dynamics");    m_dynView     .saveState (t); }
@@ -198,14 +206,74 @@ bool PostTabs::pushState (int windowW, int windowH)
     { auto t = child ("Compression"); m_transferView.saveState (t); }
     { auto t = child ("Distortion");  m_thdView     .saveState (t); }
     { auto t = child ("Harmonics");   m_harmView    .saveState (t); }
-    // Refused if a host load arrived since we last applied one (this editor's
-    // tree is then stale); the timer applies the load first.
-    return m_proc.setUiStateFromEditor (ui, m_stateGen);
+    return ui;
 }
 
 bool PostTabs::hostStateChanged() const
 {
     return m_proc.stateGeneration() != m_stateGen;
+}
+
+void PostTabs::follow (const juce::ValueTree& theirs)
+{
+    const juce::ScopedValueSetter<bool> applying (m_applying, true);
+    applyOptions (theirs, options());
+    if (theirs["tab"].toString() != kTabs[m_activeTab].key) applyTab (theirs);   // opening one reads its audio
+    writeCmdBlock();   // the processor's own settings may have changed since the last
+}
+
+void PostTabs::applyTab (const juce::ValueTree& ui)
+{
+    int tab = m_activeTab;
+    for (int i = 0; i < TabCount; ++i)
+        if (ui["tab"].toString() == kTabs[i].key) tab = i;
+    switchTab (tab);
+}
+
+// Those that differ from `now`, as setting one again can start what it
+// measures over; every one when `now` is empty.
+void PostTabs::applyOptions (const juce::ValueTree& ui, const juce::ValueTree& now)
+{
+    auto changed = [&] (const char* key) { return ui.hasProperty (key) && ! (now.isValid() && ui[key] == now[key]); };
+    auto view = [&] (auto& v, const char* name)
+    {
+        const auto saved = ui.getChildWithName (name);
+        if (! now.isValid() || ! saved.isEquivalentTo (now.getChildWithName (name))) v.loadState (saved);
+    };
+
+    if (changed ("toneHz"))
+        setToneFreq ((double) ui["toneHz"]);
+    if (changed ("toneDb"))
+        setToneLevel ((double) ui["toneDb"]);
+    if (changed ("waveHz"))
+        setWaveFreq ((double) ui["waveHz"]);
+    if (changed ("waveDb"))
+        setWaveLevel ((double) ui["waveDb"]);
+    uint32_t shape = scope::ToneSine;   // a project from before IMD: the pure tone
+    for (uint32_t i = 0; i < (uint32_t) std::size (kShapeKeys); ++i)
+        if (ui["harmShape"].toString() == kShapeKeys[i]) shape = i;
+    setHarmonicsShape (shape);
+    uint32_t wave = scope::ToneSine;   // a project from before the waves: the sine
+    for (int i = 0; i < kNumWaves; ++i)
+        if (ui["wave"].toString() == kWaveKeys[i]) wave = kWaves[i];
+    setWave (wave);
+    auto mode = scope::DistortionMode::Thd;   // a project from before the kernels: THD
+    for (int i = 0; i < (int) std::size (kDistModeKeys); ++i)
+        if (ui[kDistModeKey].toString() == kDistModeKeys[i]) mode = (scope::DistortionMode) i;
+    setDistortionMode (mode);
+    if (const int order = loadedKernelOrder (ui); ! now.isValid() || order != m_proc.getHammersteinOrder()) m_proc.setHammersteinOrder (order);
+    m_kernelView.syncButtons();
+
+    view (m_specView, "Spectrum");
+    view (m_dynView, "Dynamics");
+    view (m_oscView, "Waveform");
+    view (m_linearView, "EqCurve");
+    view (m_transferView, "Compression");
+    view (m_thdView, "Distortion");
+    // An aliasing scan's readings are kept with its options: another window's stay its own.
+    const auto harmonics = ui.getChildWithName ("Harmonics");
+    if (! now.isValid()) m_harmView.loadState (harmonics);
+    else if (const bool scan = HarmonicsView::savedScanMode (harmonics); scan != m_harmView.scanMode()) m_harmView.setScanMode (scan);
 }
 
 std::optional<PostTabs::WindowSize> PostTabs::applyHostState()
@@ -220,45 +288,13 @@ std::optional<PostTabs::WindowSize> PostTabs::applyHostState()
     const auto ui = m_proc.getUiState();
     m_proc.references().beginApply (m_stateGen);   // the load whose old frozen curves the views may take
 
-    if (ui.hasProperty ("toneHz"))
-        setToneFreq ((double) ui["toneHz"]);
-    if (ui.hasProperty ("toneDb"))
-        setToneLevel ((double) ui["toneDb"]);
-    if (ui.hasProperty ("waveHz"))
-        setWaveFreq ((double) ui["waveHz"]);
-    if (ui.hasProperty ("waveDb"))
-        setWaveLevel ((double) ui["waveDb"]);
-    uint32_t shape = scope::ToneSine;   // a project from before IMD: the pure tone
-    for (uint32_t i = 0; i < (uint32_t) std::size (kShapeKeys); ++i)
-        if (ui["harmShape"].toString() == kShapeKeys[i]) shape = i;
-    setHarmonicsShape (shape);
-    uint32_t wave = scope::ToneSine;   // a project from before the waves: the sine
-    for (int i = 0; i < kNumWaves; ++i)
-        if (ui["wave"].toString() == kWaveKeys[i]) wave = kWaves[i];
-    setWave (wave);
-    auto mode = scope::DistortionMode::Thd;   // a project from before the kernels: THD
-    for (int i = 0; i < (int) std::size (kDistModeKeys); ++i)
-        if (ui[kDistModeKey].toString() == kDistModeKeys[i]) mode = (scope::DistortionMode) i;
-    setDistortionMode (mode);
-    m_proc.setHammersteinOrder (loadedKernelOrder (ui));
-    m_kernelView.syncButtons();
-
-    m_specView    .loadState (ui.getChildWithName ("Spectrum"));
-    m_dynView     .loadState (ui.getChildWithName ("Dynamics"));
-    m_oscView     .loadState (ui.getChildWithName ("Waveform"));
-    m_linearView  .loadState (ui.getChildWithName ("EqCurve"));
-    m_transferView.loadState (ui.getChildWithName ("Compression"));
-    m_thdView     .loadState (ui.getChildWithName ("Distortion"));
-    m_harmView    .loadState (ui.getChildWithName ("Harmonics"));
+    applyOptions (ui, {});
     // Every tab that had an old frozen curve has brought it in: the
     // rest had none, so this load's permission goes. A load that came in
     // since has its own, which this doesn't touch.
     m_proc.references().closeLegacy (m_stateGen);
 
-    int tab = m_activeTab;
-    for (int i = 0; i < TabCount; ++i)
-        if (ui["tab"].toString() == kTabs[i].key) tab = i;
-    switchTab (tab);
+    applyTab (ui);
     if (! ui.hasProperty (kWidthKey) || ! ui.hasProperty (kHeightKey)) return std::nullopt;
     return WindowSize { (int) ui[kWidthKey], (int) ui[kHeightKey] };
 }
@@ -352,6 +388,7 @@ void PostTabs::setHarmonicsShape (uint32_t shape)
     if (m_toneActive) setToneViewActive (false);
     m_harmShape = shape;
     m_imdView.setShape (shape);
+    stopToneOfAnotherTab();
     if (m_toneActive) setToneViewActive (true);
     writeCmdBlock();
     setViewVisibility (m_activeTab);
@@ -691,6 +728,21 @@ void PostTabs::tick()
     }
 }
 
+void PostTabs::setBehind (PostTabs* other)
+{
+    m_specView.setBehind     (other != nullptr ? &other->m_specView     : nullptr);
+    m_dynView.setBehind      (other != nullptr ? &other->m_dynView      : nullptr);
+    m_oscView.setBehind      (other != nullptr ? &other->m_oscView      : nullptr);
+    m_stereoView.setBehind   (other != nullptr ? &other->m_stereoView   : nullptr);
+    m_nullView.setBehind     (other != nullptr ? &other->m_nullView     : nullptr);
+    m_harmView.setBehind     (other != nullptr ? &other->m_harmView     : nullptr);
+    m_imdView.setBehind      (other != nullptr ? &other->m_imdView      : nullptr);
+    m_linearView.setBehind   (other != nullptr ? &other->m_linearView   : nullptr);
+    m_transferView.setBehind (other != nullptr ? &other->m_transferView : nullptr);
+    m_envelopeView.setBehind (other != nullptr ? &other->m_envelopeView : nullptr);
+    m_thdView.setBehind      (other != nullptr ? &other->m_thdView      : nullptr);
+}
+
 // A measurement stimulus replaces your audio; when the host transport goes
 // from playing to stopped, auto-disarm it so a tone can't keep running. The
 // same while the host has released Post: nothing measures it.
@@ -879,6 +931,22 @@ void PostTabs::setViewVisibility (int index)
         v->setVisible (v == shown);
 }
 
+// Entering a tab that doesn't own the tone kills a stray tone so it can't
+// override the measurement stimulus (Pre prioritises the tone otherwise).
+// A twin tone (IMD) is the Harmonics tab's alone: it stops here, before
+// the command goes out, so its reading is held, not restarted as a sine.
+// The Waveform tab's wave plays on that tab alone, and no other
+// tab's tone plays on as Waveform's: its Measure would read off.
+void PostTabs::stopToneOfAnotherTab()
+{
+    const bool playsHere = m_toneIsWave
+        ? m_activeTab == TabOscilloscope
+        : m_activeTab != TabOscilloscope && toneFreqOn (m_activeTab) && (m_harmShape == scope::ToneSine || m_activeTab == TabHarmonics);
+    if (playsHere || ! m_toneActive) return;
+    m_toneActive = false;
+    setToneViewActive (false);
+}
+
 void PostTabs::switchTab (int index)
 {
     m_activeTab = index;
@@ -893,20 +961,7 @@ void PostTabs::switchTab (int index)
     if (index != TabNull) m_nullView.stopListening();
     syncNullListen();
 
-    // Entering a tab that doesn't own the tone kills a stray tone so it can't
-    // override the measurement stimulus (Pre prioritises the tone otherwise).
-    // A twin tone (IMD) is the Harmonics tab's alone: it stops here, before
-    // the command goes out, so its reading is held, not restarted as a sine.
-    // The Waveform tab's wave plays on that tab alone, and no other
-    // tab's tone plays on as Waveform's: its Measure would read off.
-    const bool tonePlaysThere = m_toneIsWave
-        ? index == TabOscilloscope
-        : index != TabOscilloscope && toneFreqOn (index) && (m_harmShape == scope::ToneSine || index == TabHarmonics);
-    if (! tonePlaysThere && m_toneActive)
-    {
-        m_toneActive = false;
-        setToneViewActive (false);
-    }
+    stopToneOfAnotherTab();
     m_summary = currentSummary();
 
     writeCmdBlock();   // start/stop the measurement noise with the tab

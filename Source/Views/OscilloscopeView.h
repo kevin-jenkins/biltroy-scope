@@ -37,6 +37,9 @@ public:
     scope::exporting::Table exportTable() const override;
     void resized ()                   override;
     void update  ();   // the tab on show: a new picture at most every kRefreshMs
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (OscilloscopeView* other) { m_behind = other; readBehind(); repaint(); }
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // How the moment is drawn: over time, or out of the plugin against
@@ -212,6 +215,12 @@ private:
     static Ticks amplitudeTicks (const scope::plot::Plot& p, float range);
     Ticks timeTicks (const scope::plot::Plot& p) const;
     void drawGrid (juce::Graphics& g, const scope::plot::Plot& p, float range) const;
+    void  readBehind();
+    bool  showsBehind() const { return m_behind != nullptr && ! m_behindPost.empty(); }
+    float gainOf (const scope::analysis::Shape& output) const;   // level-matched to Pre, or 1
+    float behindGain() const;
+    scope::analysis::Shape behindShape() const;                  // of the window on show
+    std::vector<float> m_behindPost;   // what the other plugin made of the stretch held here; empty: not heard by it
     void drawTraces (juce::Graphics& g, const scope::plot::Plot& p, float range) const;
     void drawCeiling (juce::Graphics& g, const scope::plot::Plot& p, float ceilY) const;
     juce::Path tracePath (const scope::plot::Plot& p, const std::vector<float>& held, float k, float range) const;
@@ -225,6 +234,7 @@ private:
     scope::plot::Plot plot() const;
 
     PostProcessor& m_proc;
+    juce::Component::SafePointer<OscilloscopeView> m_behind;
     scope::plot::PlotStyle      m_style = scope::theme::plotStyle();
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OscilloscopeView)
 };

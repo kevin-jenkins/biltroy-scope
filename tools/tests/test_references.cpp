@@ -95,6 +95,26 @@ TEST_CASE ("References: every change moves the revision and tells the host")
     s.rename (refs::Tab::Eq, 0, "C");            CHECK_FALSE (moved());   // nothing to rename
 }
 
+TEST_CASE ("References: an unnamed curve is called after whose it is, in the length there is")
+{
+    using namespace scope::refs;
+    Store s;
+    auto stored = [&s] (const juce::String& name)
+    {
+        Curve c;
+        c.name = name;
+        c.series["mag"] = { 1.0f, 2.0f };
+        REQUIRE (s.add (Tab::Eq, c));
+        return s.slots (Tab::Eq).back().name;
+    };
+    CHECK (stored ({}) == "Curve 1");
+    s.setOwner ("Good EQ");
+    CHECK (stored ({}) == "Good EQ 1");
+    CHECK (stored ("Mine") == "Mine");
+    s.setOwner (juce::String::repeatedString ("x", 60));
+    CHECK (stored ({}) == juce::String::repeatedString ("x", Store::kMaxNameLen - 3) + " 1");
+}
+
 TEST_CASE ("References: every tab's curves survive the processor's state, names, settings and data alike")
 {
     auto a = std::make_unique<P>();
