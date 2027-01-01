@@ -65,8 +65,6 @@ OscilloscopeView::OscilloscopeView (PostProcessor& p, Clock clock)
         b.setButtonText (levels[i]);
         b.setClickingTogglesState (true);
         b.setRadioGroupId (0x7302, juce::dontSendNotification);
-        b.setTooltip (i == 0 ? "Post drawn at Pre's loudness, so only a change of shape shows"
-                             : "Post drawn at the level it plays");
         b.setConnectedEdges (i == 0 ? juce::Button::ConnectedOnRight : juce::Button::ConnectedOnLeft);
         b.onClick = [this, i]
         {
@@ -80,7 +78,21 @@ OscilloscopeView::OscilloscopeView (PostProcessor& p, Clock clock)
     m_freezeBtn.onClick = [this] { setFrozen (! m_frozen); };
     addAndMakeVisible (m_freezeBtn);
     addCurveControls();
+    setLevelTips();
     syncButtons();
+}
+
+void OscilloscopeView::setPlotStyle (const scope::plot::PlotStyle& s)
+{
+    m_style = s;
+    setLevelTips();
+    repaint();
+}
+
+void OscilloscopeView::setLevelTips()
+{
+    m_levelBtn[0].setTooltip (scope::plot::inWords (m_style, "Post drawn at Pre's loudness, so only a change of shape shows"));
+    m_levelBtn[1].setTooltip (scope::plot::inWords (m_style, "Post drawn at the level it plays"));
 }
 
 void OscilloscopeView::syncButtons()
@@ -338,7 +350,7 @@ void OscilloscopeView::paint (juce::Graphics& g)
     {
         g.setFont (m_style.legendFont.withHeight (m_style.legendFont.getHeight() + 2.0f));
         g.setColour (m_style.legendText);
-        g.drawText (idleMessage(), p.rect().toNearestInt(), juce::Justification::centred);
+        g.drawText (scope::plot::inWords (m_style, idleMessage()), p.rect().toNearestInt(), juce::Justification::centred);
     }
     m_zoom.drawNote (g, p, { p.legendBounds (legendItems()) });   // the legend, when it falls back into the well
 }

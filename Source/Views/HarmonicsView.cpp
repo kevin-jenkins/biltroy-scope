@@ -15,6 +15,12 @@ using ViewTheme::textWidth;
 const char* const kPreName  = "Test tone alone";
 const char* const kPostName = "Through your plugin";
 
+// The export's two sides. Once the track has a name, this is the bare tone, as in the panel.
+juce::String exportSides (const scope::plot::PlotStyle& s)
+{
+    return juce::String (s.preName.isEmpty() ? "Pre" : kPreName) + " / " + scope::plot::postNameOr (s, "Post");
+}
+
 constexpr int kReadoutRowH = 14;
 constexpr float kToneClearDb = 20.0f;   // how far over its floor a tone must stand to be measured against
 // The scan's steps are read by the same rule.
@@ -115,8 +121,7 @@ HarmonicsView::HarmonicsView (PostProcessor& p)
     }
     m_bandBtn[(size_t) m_proc.thdnBand()].setToggleState (true, juce::dontSendNotification);
 
-    m_scanBtn.setTooltip ("With this on, " + juce::String (Names::kStartTone)
-                          + " plays the tone in 1/3-octave steps from 500 Hz up and finds where aliasing starts");
+    setScanTip();
     m_scanBtn.setClickingTogglesState (true);
     m_scanBtn.onClick = [this]
     {
@@ -136,9 +141,16 @@ bool HarmonicsView::toneClear (const scope::analysis::Harmonics& h)
     return h.amp[0] > 0.0 && ampToDb (h.amp[0]) > (float) h.floorDb + kToneClearDb;
 }
 
+void HarmonicsView::setScanTip()
+{
+    m_scanBtn.setTooltip (scope::plot::inWords (m_style, "With this on, " + juce::String (Names::kStartTone)
+                                                             + " plays the tone in 1/3-octave steps from 500 Hz up and finds where aliasing starts"));
+}
+
 void HarmonicsView::setPlotStyle (const scope::plot::PlotStyle& s)
 {
     m_style = s;   // the band's segments take the window's look: in Scope the frame's controls look
+    setScanTip();
     repaint();
 }
 
@@ -841,11 +853,11 @@ juce::String HarmonicsView::thdPostTextForTest() const { return fmtThd (m_res.po
 juce::String HarmonicsView::wellMessage() const
 {
     if (m_scanMode && m_scan.steps().empty())
-        return juce::String (Names::kStartTone) + " - Pre plays the tone in steps from 500 Hz up, and each is read for aliasing";
+        return scope::plot::inWords (m_style, juce::String (Names::kStartTone) + " - Pre plays the tone in steps from 500 Hz up, and each is read for aliasing");
     if (! hasResult())
-        return juce::String (Names::kStartTone) + " - Pre plays a pure tone through your plugin";
+        return scope::plot::inWords (m_style, juce::String (Names::kStartTone) + " - Pre plays a pure tone through your plugin");
     if (m_res.frames > 0 && ! postRead())
-        return "The tone isn't coming through your plugin clearly - there is nothing to measure its harmonics against";
+        return scope::plot::inWords (m_style, "The tone isn't coming through your plugin clearly - there is nothing to measure its harmonics against");
     return {};
 }
 
@@ -1028,8 +1040,8 @@ scope::exporting::Table HarmonicsView::exportTable() const
     scope::exporting::Table t;
     t.settings = { { "Tone (Hz)", juce::String (m_res.toneHz, 2) },
                    { "Sample rate (Hz)", juce::String (m_res.sampleRate, 0) },
-                   { "THD Pre / Post (%)", juce::String (m_res.pre.thdPct, 4) + " / " + juce::String (m_res.post.thdPct, 4) },
-                   { "Aliasing Pre / Post (re tone)", aliasText (m_res.pre, preRead()) + " / " + aliasText (m_res.post, postRead()) } };
+                   { "THD " + exportSides (m_style) + " (%)", juce::String (m_res.pre.thdPct, 4) + " / " + juce::String (m_res.post.thdPct, 4) },
+                   { "Aliasing " + exportSides (m_style) + " (re tone)", aliasText (m_res.pre, preRead()) + " / " + aliasText (m_res.post, postRead()) } };
     t.xName = "Harmonic";
     if (! hasResult()) return t;
     for (int h = 0; h < kNumH; ++h) t.x.push_back (h + 1);
@@ -1195,8 +1207,7 @@ void HarmonicsView::paintScan (juce::Graphics& g, const scope::plot::Plot& p) co
     {
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
-        g.drawFittedText (juce::String (Names::kStartTone) + " - Pre plays the tone in steps from 500 Hz up, "
-                          "and each is read for aliasing", p.rect().reduced (20.0f).toNearestInt(),
+        g.drawFittedText (wellMessage(), p.rect().reduced (20.0f).toNearestInt(),
                           juce::Justification::centred, 2);
         drawScanPanel (g, p);
         return;

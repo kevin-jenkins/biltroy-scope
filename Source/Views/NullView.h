@@ -91,7 +91,7 @@ public:
     // The same tab of another plugin, whose curve is drawn behind this one's;
     // null for none. Not owned: one that goes takes its curve with it.
     void setBehind (NullView* other) { m_behind = other; repaint(); }
-    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; setListenTip(); repaint(); }
 
     static constexpr float kTopDb = 10.0f, kBottomDb = -150.0f;
 
@@ -146,6 +146,7 @@ private:
     scope::plot::PlotStyle      m_style = scope::theme::plotStyle();
 
     juce::String      m_title { "What the plugin changed" };
+    void setListenTip() { m_listenBtn.setTooltip (scope::plot::inWords (m_style, scope::SoloButton::tipWith (listenNote()))); }
     scope::SoloButton m_listenBtn;   // "Solo difference"
     juce::TextButton m_resetBtn  { "Start over" };
 

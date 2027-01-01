@@ -87,6 +87,7 @@ public:
     }
     float grFloorForTest() const { return grFloorDb(); }   // the cut lane's lower edge, dB
     float avgGrForTest() const { return m_grStats.readings().average; }   // the 30 s average cut, dB
+    scope::GrStats& grStatsForTest() { return m_grStats; }
     float cutNowForTest() const { return m_grStats.readings().cutNow; }   // "Cut now", dB
     float waveScaleForTest() const { return m_scale.scale(); }
     juce::String edgeLabel() const;   // what the waveform's edges are labelled

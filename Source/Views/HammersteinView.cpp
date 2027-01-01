@@ -213,7 +213,9 @@ std::vector<scope::plot::LegendItem> HammersteinView::legend() const
 }
 
 // What the view is doing, in words: empty when there are kernels and nothing new.
-juce::String HammersteinView::statusText() const
+juce::String HammersteinView::statusText() const { return scope::plot::inWords (m_style, ownStatus()); }
+
+juce::String HammersteinView::ownStatus() const
 {
     if (m_proc.isSweepMeasuring() && m_proc.isDriveFamilyOn())
         return "The sweep is busy measuring drive levels for the EQ curve tab. Measure here takes it back.";
@@ -303,7 +305,7 @@ void HammersteinView::paint (juce::Graphics& g)
     drawTitle (g, p);
     g.setFont (m_style.legendFont);
     g.setColour (m_style.legendText);
-    g.drawText (kExplainer, explainerRect(), juce::Justification::centredLeft, true);
+    g.drawText (scope::plot::inWords (m_style, kExplainer), explainerRect(), juce::Justification::centredLeft, true);
     p.drawWell (g);
     p.drawYGrid (g, scope::plot::linearTicks (p.yAxis(), 8));
     p.drawXGrid (g, scope::plot::frequencyTicks (p.xAxis(), p.rect().getWidth(), 36.0f));

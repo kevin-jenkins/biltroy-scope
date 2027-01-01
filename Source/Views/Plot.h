@@ -14,6 +14,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <functional>
 #include "PlotAxis.h"
 
 namespace scope::plot
@@ -63,6 +64,12 @@ struct PlotStyle
     // go where "Pre" and "Post" do, in boxes that size.
     juce::String preName, postName;
     bool         postDashed = false;
+    // A whole sentence a tab shows (what Measure does, what it waits for) in
+    // the host's own words; none, it's shown as written. It can hold a live
+    // number, or several sentences. Asked as it's drawn, and for a button's
+    // tooltip as the style is set, so what it captures outlives the tabs. A
+    // tab's summary() is not: a host that shows it words it.
+    std::function<juce::String (const juce::String&)> words;
     juce::Font   valueFont { juce::FontOptions() }, messageFont { juce::FontOptions() };
 };
 
@@ -83,11 +90,14 @@ struct PlotGeometry
 // own); stored curves in one colour are told apart by it.
 struct LegendItem { juce::String name; juce::Colour colour; bool dashed = false; int dash = 0; };
 constexpr int kNumDashes = 5;   // four slots, past a tab's own reference line
+constexpr int kKnownDash = kNumDashes - 1;   // a known curve's (LinearView), past the four slots'
 constexpr int kPostDash = kNumDashes;   // PlotStyle::postDashed's own
 
 // The names a style gives its series, or a tab's own.
 inline juce::String preNameOr  (const PlotStyle& s, const juce::String& own) { return s.preName.isNotEmpty()  ? s.preName  : own; }
 inline juce::String postNameOr (const PlotStyle& s, const juce::String& own) { return s.postName.isNotEmpty() ? s.postName : own; }
+inline juce::String bothNames (const PlotStyle& s) { return preNameOr (s, "Pre") + " / " + postNameOr (s, "Post"); }
+inline juce::String inWords (const PlotStyle& s, const juce::String& own) { return s.words && own.isNotEmpty() ? s.words (own) : own; }
 // The plugin's legend entry, and the one of a plugin drawn behind it, by that one's style.
 inline LegendItem postItem (const PlotStyle& s, const juce::String& own) { return { postNameOr (s, own), s.post, s.postDashed, kPostDash }; }
 inline LegendItem behindItem (const PlotStyle& theirs) { return postItem (theirs, "Other plugin"); }

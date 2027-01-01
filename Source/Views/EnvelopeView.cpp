@@ -390,7 +390,7 @@ void EnvelopeView::drawCursor (juce::Graphics& g, const scope::plot::Plot& p) co
 juce::String EnvelopeView::wellMessage() const
 {
     if (validBins() >= 2) return {};
-    return juce::String (Names::kPressMeasure) + " - Pre steps the level up and down to time how fast your plugin reacts";
+    return scope::plot::inWords (m_style, juce::String (Names::kPressMeasure) + " - Pre steps the level up and down to time how fast your plugin reacts");
 }
 
 void EnvelopeView::paint (juce::Graphics& g)

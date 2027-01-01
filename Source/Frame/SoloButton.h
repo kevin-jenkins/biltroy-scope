@@ -33,8 +33,8 @@ public:
     Icon icon() const          { return isAmber() ? Icon::Stop : Icon::Headphones; }
     // Amber only while the difference is heard, as the frame.
     void setHeard (bool h) { if (h != m_heard) { m_heard = h; repaint(); } }
-    // What to expect to hear, after the tooltip's own words; empty for nothing to add.
-    void setNote (const juce::String& note) { setTooltip (note.isEmpty() ? juce::String (kTooltip) : kTooltip + (" " + note)); }
+    // The tooltip, and after it what to expect to hear; an empty note adds nothing.
+    static juce::String tipWith (const juce::String& note) { return note.isEmpty() ? juce::String (kTooltip) : kTooltip + (" " + note); }
     bool isAmber() const   { return getToggleState() && m_heard; }
     void paintButton (juce::Graphics&, bool over, bool down) override;
 

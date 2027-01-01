@@ -34,17 +34,12 @@ LinearView::LinearView (PostProcessor& p)
     // Curves: one (the header's analysis channel), L / R, or M / S. The two-
     // curve modes send independent noise to L and R and measure both at once.
     // By level, a sweep at each drive level in turn, a curve for each.
-    const char* tips[4] = { "One curve, on the analysis channel chosen at the top right",
-                            "Left and right as two curves, plus the crosstalk between them",
-                            "Mid and side as two curves, plus the crosstalk between them",
-                            "A curve at each drive level: Pre plays a sweep at each level in turn, so a tone that changes with level shows" };
     for (int i = 0; i < 4; ++i)
     {
         auto& b = m_curveBtn[i];
         b.setClickingTogglesState (true);
         b.setRadioGroupId (7101);
         b.setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 3 ? juce::Button::ConnectedOnRight : 0));
-        b.setTooltip (tips[i]);
         b.onClick = [this, i]
         {
             if (! m_curveBtn[i].getToggleState() || i == curvesMode()) return;
@@ -54,6 +49,7 @@ LinearView::LinearView (PostProcessor& p)
         addAndMakeVisible (b);
     }
     m_curveBtn[CurvesOne].setToggleState (true, juce::dontSendNotification);
+    setCurveTips();
 
     // Resolution: the measurement FFT size. Bigger resolves narrow low bells
     // but settles more slowly (each frame is longer).
@@ -85,6 +81,50 @@ LinearView::LinearView (PostProcessor& p)
         addChildComponent (b);
     }
     syncFromProcessor();
+}
+
+void LinearView::setPlotStyle (const scope::plot::PlotStyle& s)
+{
+    m_style = s;
+    setCurveTips();
+    repaint();
+}
+
+void LinearView::setCurveTips()
+{
+    const char* tips[4] = { "One curve, on the analysis channel chosen at the top right",
+                            "Left and right as two curves, plus the crosstalk between them",
+                            "Mid and side as two curves, plus the crosstalk between them",
+                            "A curve at each drive level: Pre plays a sweep at each level in turn, so a tone that changes with level shows" };
+    for (int i = 0; i < 4; ++i) m_curveBtn[i].setTooltip (words (tips[i]));
+}
+
+void LinearView::setKnownCurve (std::optional<KnownCurve> c)
+{
+    const auto drawable = [] (const KnownCurve& k)
+    {
+        if (k.hz.size() != k.db.size() || k.hz.size() < 2) return false;
+        for (size_t i = 0; i < k.hz.size(); ++i)
+            if (! std::isfinite (k.db[i]) || ! std::isfinite (k.hz[i]) || k.hz[i] <= (i == 0 ? 0.0f : k.hz[i - 1])) return false;
+        return true;
+    };
+    if (c && ! drawable (*c)) c.reset();
+    m_known = std::move (c);
+    repaint();
+}
+
+const LinearView::KnownCurve* LinearView::known() const
+{
+    if (! m_known || m_curves != CurvesOne || m_byLevel) return nullptr;
+    return m_known->within (topHz()).getLength() >= 2 ? &*m_known : nullptr;
+}
+
+// hz rises, so the points the plot has are one run.
+juce::Range<int> LinearView::KnownCurve::within (double top) const
+{
+    const auto first = std::lower_bound (hz.begin(), hz.end(), 20.0f);
+    const auto last = std::upper_bound (first, hz.end(), (float) top);
+    return { (int) (first - hz.begin()), (int) (last - hz.begin()) };
 }
 
 // Store has nothing to keep until the curves are trusted; clearing always works.
@@ -624,6 +664,14 @@ const LinearView::RefPaths& LinearView::storedPaths (const scope::plot::Plot& p,
     return cache;
 }
 
+juce::Path LinearView::knownPath (const scope::plot::Plot& p, const KnownCurve& k, double top) const
+{
+    const auto run = k.within (top);
+    const auto at = [from = run.getStart()] (const std::vector<float>& v, int i) { return (double) v[(size_t) (from + i)]; };
+    return scope::plot::curvePath (p, run.getLength(), [&] (int i) { return at (k.hz, i); }, [&] (int i) { return at (k.db, i); },
+                                   [] (int) { return 1.0; }, scope::plot::Reduce::Mean, -1.0, m_style.referenceStroke);
+}
+
 // The stored curves first, dashed, each slot in its own pattern; then the
 // live curves over them, all inside the rounded well, corners too.
 void LinearView::drawPanelCurves (juce::Graphics& g, const scope::plot::Plot& p, Quantity q) const
@@ -636,6 +684,11 @@ void LinearView::drawPanelCurves (juce::Graphics& g, const scope::plot::Plot& p,
     for (const auto& e : cache.paths)
         p.strokeReference (g, e.path, storedColour (e.curve), m_slots.dashOf (e.dash));
 
+    if (const auto* k = known(); k != nullptr && q == QMag)
+    {
+        const auto item = knownItem (*k);
+        p.strokeReference (g, knownPath (p, *k, top), item.colour, item.dash);
+    }
     if (const auto* b = behind())
         p.strokeBehind (g, panelPath (p, q, top, valuesOf (b->m_curve[0], q), b->m_n, &b->m_curve[0].coh, b->m_sampleRate, scope::plot::Plot::kBehindStroke), b->m_style);
 
@@ -678,6 +731,7 @@ std::vector<scope::plot::LegendItem> LinearView::legend() const
         else for (int i = 0; i < 2; ++i) items.push_back ({ curveName (i), curveColour (i) });
     }
     if (const auto* b = behind()) items.push_back (scope::plot::behindItem (b->m_style));
+    if (const auto* k = known()) items.push_back (knownItem (*k));
     // Each stored curve this mode shows, in its slot's pattern: in the
     // reference colour, or with two curves in the legend's own (the live
     // entries say which colour is which curve).
@@ -720,13 +774,13 @@ juce::String LinearView::wellMessage() const
     if (m_byLevel)
         return m_measureActive || m_family.validCount() > 0
              ? juce::String()
-             : juce::String (Names::kPressMeasure) + " - Pre plays a sweep at each drive level in turn, and each level's curve is drawn";
+             : words (juce::String (Names::kPressMeasure) + " - Pre plays a sweep at each drive level in turn, and each level's curve is drawn");
     const int nCurves = (m_curves == CurvesOne) ? 1 : 2;
-    if (nCurves == 2 && m_proc.isStereoMeasureBlocked()) return kMonoBusText;
-    if (cantMap() && ! outputSilent() && ! anyDrawn()) return Names::kCurveNotFollowedHelp;   // a bright curve keeps its cursor
+    if (nCurves == 2 && m_proc.isStereoMeasureBlocked()) return words (kMonoBusText);
+    if (cantMap() && ! outputSilent() && ! anyDrawn()) return words (Names::kCurveNotFollowedHelp);   // a bright curve keeps its cursor
     if (m_frames > 0) return {};
-    return nCurves == 2 ? juce::String (Names::kPressMeasure) + " - Pre plays separate noise on L and R to map both curves"
-                        : juce::String (Names::kPressMeasure) + " - Pre plays noise through your plugin to map its EQ curve";
+    return words (juce::String (Names::kPressMeasure) + (nCurves == 2 ? " - Pre plays separate noise on L and R to map both curves"
+                                                                      : " - Pre plays noise through your plugin to map its EQ curve"));
 }
 
 // The readout at the cursor's frequency: level, phase and delay, per curve.
@@ -1070,6 +1124,13 @@ scope::exporting::Table LinearView::exportTable() const
             add (nCurves == 1 ? scope::plot::postNameOr (m_style, kPostName) : scope::plot::postNameOr (m_style, kPostName) + " " + curveName (i),
                  m_sampleRate, m_n, &c.magDb, &c.phaseDeg, &c.coh);
         }
+    if (const auto* k = known())
+    {
+        std::vector<double> xs, level;
+        const auto run = k->within (topHz());   // as drawn, like the others
+        for (int i = run.getStart(); i < run.getEnd(); ++i) { xs.push_back (k->hz[(size_t) i]); level.push_back (k->db[(size_t) i]); }
+        t.addOn (k->name + " level (dB)", xs, level);
+    }
     for (const auto& ref : m_slots.slots())
     {
         if (! shown (ref)) continue;
@@ -1196,16 +1257,15 @@ juce::String LinearView::levelStatus() const
     if (m_measureActive)
         s = m_proc.isSweepRunning()
           ? "Playing " + levelName (m_proc.getDriveNextLevelDb()) + "  " + juce::String (juce::roundToInt (m_progress * 100.0f)) + "%"
-          : juce::String ("Waiting for Pre to play the sweep");
+          : words ("Waiting for Pre to play the sweep");
     if (m_measureActive || (got > 0 && got < n))
         s << (s.isEmpty() ? "" : "  -  ") << got << " of " << n << " levels read";
-    if (m_measureActive && m_proc.isSweepLiningUp()) s << "\n" << Names::kLiningUp;
+    if (m_measureActive && m_proc.isSweepLiningUp()) s << "\n" << words (Names::kLiningUp);
     juce::StringArray quiet;
     for (const auto& c : m_family.curves)
         if (c.valid && ! c.heard) quiet.add (levelName (c.levelDb));
     if (! quiet.isEmpty())
-        s << (s.isEmpty() ? "" : "\n") << "Nothing heard at " << quiet.joinIntoString (", ")
-          << ": a gate shut, or Post isn't after your plugin";
+        s << (s.isEmpty() ? "" : "\n") << words ("Nothing heard at " + quiet.joinIntoString (", ") + ": a gate shut, or Post isn't after your plugin");
     return s;
 }
 

@@ -408,7 +408,7 @@ void DynamicsView::drawReadoutNote (juce::Graphics& g, juce::Rectangle<float> at
     {
         g.setFont (m_style.legendFont);
         g.setColour (m_style.post);
-        g.drawText ("Readings restarted - the plugin's behavior changed",
+        g.drawText (scope::plot::inWords (m_style, "Readings restarted - the plugin's behavior changed"),
                     juce::roundToInt (at.getX()), juce::roundToInt (at.getY()), 320,
                     juce::roundToInt (at.getHeight()), juce::Justification::centredLeft);
     }
@@ -416,7 +416,7 @@ void DynamicsView::drawReadoutNote (juce::Graphics& g, juce::Rectangle<float> at
     {
         g.setFont (m_style.legendFont);
         g.setColour (m_style.tickLabel);
-        g.drawText ("Double-click to start over", juce::roundToInt (at.getX()), juce::roundToInt (at.getY()),
+        g.drawText (scope::plot::inWords (m_style, "Double-click to start over"), juce::roundToInt (at.getX()), juce::roundToInt (at.getY()),
                     160, juce::roundToInt (at.getHeight()), juce::Justification::centredLeft);
     }
 }
@@ -539,7 +539,7 @@ void DynamicsView::drawNoPreOverlay (juce::Graphics& g, const GrArea& ga) const
     g.fillRect (px, py, pw, ph);
     g.setFont (m_style.messageFont);
     g.setColour (m_style.legendText);
-    g.drawText (juce::String::fromUTF8 (Names::kNoPreSignal),
+    g.drawText (scope::plot::inWords (m_style, juce::String::fromUTF8 (Names::kNoPreSignal)),
                 juce::roundToInt (px), juce::roundToInt (py + ph * 0.5f - 8),
                 juce::roundToInt (pw), 16, juce::Justification::centred);
 }

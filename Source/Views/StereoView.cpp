@@ -526,7 +526,7 @@ void StereoView::paint (juce::Graphics& g)
         g.fillRect (getLocalBounds());
         g.setFont (m_style.messageFont);
         g.setColour (m_style.legendText);
-        g.drawText ("Stereo analysis needs a stereo track",
+        g.drawText (scope::plot::inWords (m_style, "Stereo analysis needs a stereo track"),
                     getLocalBounds().reduced (20), juce::Justification::centred);
     }
 }
@@ -655,8 +655,8 @@ scope::exporting::Table StereoView::exportTable() const
     const double binW = sr / PostProcessor::kFftSize;
     t.settings = { { "Sample rate (Hz)", juce::String (sr, 0) },
                    { "Stereo source", m_st.stereoSource ? "yes" : "no" },
-                   { "Broadband width Pre / Post (dB)", scope::StereoReadout::widthText (m_readout.widthPre) + " / " + scope::StereoReadout::widthText (m_readout.widthPost) },
-                   { "Broadband correlation Pre / Post", juce::String (m_readout.corrPre, 2) + " / " + juce::String (m_readout.corrPost, 2) } };
+                   { "Broadband width " + scope::plot::bothNames (m_style) + " (dB)", scope::StereoReadout::widthText (m_readout.widthPre) + " / " + scope::StereoReadout::widthText (m_readout.widthPost) },
+                   { "Broadband correlation " + scope::plot::bothNames (m_style), juce::String (m_readout.corrPre, 2) + " / " + juce::String (m_readout.corrPost, 2) } };
     t.xName = "Frequency (Hz)";
     if (! m_st.stereoSource) return t;   // a mono track: drawn as a note, not curves
     std::vector<int> bins;

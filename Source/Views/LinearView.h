@@ -143,7 +143,21 @@ public:
     // null for none. Not owned: one that goes takes its curve with it.
     void setBehind (LinearView* other) { m_behind = other; repaint(); }
     // The plots' look (the Biltroy theme's).
-    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle&);
+    // A curve of this plugin known from elsewhere (an earlier measurement),
+    // dashed under the live one; none to clear it. In One curve only, and on
+    // the level plot. Not a stored curve: it isn't saved, and takes no slot.
+    // hz rises; what lies under 20 Hz or past the plot's top isn't drawn. One
+    // that doesn't rise, has a value that isn't finite, whose two lists differ
+    // in length, or with under two points in the plot counts as none. The name
+    // goes in the legend: a few words.
+    struct KnownCurve
+    {
+        juce::String name;
+        std::vector<float> hz, db;   // db: out over in
+        juce::Range<int> within (double top) const;   // the points drawn
+    };
+    void setKnownCurve (std::optional<KnownCurve>);
 
     // Test seam: a known one-curve result at the given rate and FFT size, as if
     // measured (a gentle shelf, a phase ramp, a group-delay bump, coherence
@@ -199,10 +213,10 @@ public:
 
     // A curve within this of 0 dB everywhere reads as flat (dB).
     static constexpr float kFlatDb = scope::EqCurveVerdict::kEdgeDb;
-
-private:
     static constexpr const char* kMonoBusText =
         "Two curves need stereo: Pre or Post is on a mono track, so there is no L/R pair to measure. Use stereo tracks, or the One curve mode.";
+
+private:
     HoverCursor m_cursor;
     // a zoom per panel, the frequency range shared.
     scope::plot::ZoomGroup<2> m_zoom;
@@ -268,6 +282,11 @@ private:
     static const std::vector<float>& valuesOf (const Curve&, Quantity);
     struct RefPaths;
     const RefPaths& storedPaths (const scope::plot::Plot&, Quantity, double top) const;
+    const KnownCurve* known() const;   // the one to draw, or null
+    scope::plot::LegendItem knownItem (const KnownCurve& k) const { return { k.name, m_style.reference, true, scope::plot::kKnownDash }; }
+    juce::Path knownPath (const scope::plot::Plot&, const KnownCurve&, double top) const;
+    void setCurveTips();
+    juce::String words (const juce::String& own) const { return scope::plot::inWords (m_style, own); }
     // The other plugin, where both show their one curve: L / R, Mid / Side and the levels are this one's alone.
     const LinearView* behind() const
     { return m_behind != nullptr && m_behind->m_frames > 0 && ! m_byLevel && ! m_behind->m_byLevel && m_curves == CurvesOne && m_behind->m_curves == CurvesOne ? m_behind.getComponent() : nullptr; }
@@ -347,6 +366,7 @@ private:
     float m_latMs      = 0.0f;                  // …in ms (compensated out of phase)
 
     juce::Component::SafePointer<LinearView> m_behind;
+    std::optional<KnownCurve> m_known;
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     juce::TextButton m_measureBtn { "Measure" };

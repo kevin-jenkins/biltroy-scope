@@ -40,7 +40,7 @@ public:
     // The same tab of another plugin, whose curve is drawn behind this one's;
     // null for none. Not owned: one that goes takes its curve with it.
     void setBehind (OscilloscopeView* other) { m_behind = other; readBehind(); repaint(); }
-    void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
+    void setPlotStyle (const scope::plot::PlotStyle&);
 
     // How the moment is drawn: over time, or out of the plugin against
     // into it, sample by sample, Pre read the plugin's delay plus `trim`
@@ -197,6 +197,7 @@ private:
     bool m_matchLevels = true;
 
     std::array<juce::TextButton, kNumWindows> m_windowBtn;
+    void setLevelTips();
     std::array<juce::TextButton, 2>           m_levelBtn;   // Level-matched, As played
     juce::TextButton                          m_freezeBtn { "Freeze" };
 
