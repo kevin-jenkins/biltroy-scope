@@ -95,6 +95,8 @@ public:
         setBounds (anchorRight - w, anchorTop, w, h);
     }
 
+    juce::Rectangle<int> pillArea() const { return { getRight() - pillWidth(), getY(), pillWidth(), kPillH }; }   // in the parent, panel open or not
+
     void resized() override
     {
         const int w = getWidth();

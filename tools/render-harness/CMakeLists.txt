@@ -210,6 +210,7 @@ target_sources(ScopeUiTests PRIVATE
     "${TESTS_DIR}/test_project_changed_ui.cpp"
     "${TESTS_DIR}/test_plot_edges_ui.cpp"
     "${TESTS_DIR}/test_guidance_ui.cpp"
+    "${TESTS_DIR}/test_behind_ui.cpp"
     ${SCOPE_UI_APP_SOURCES})
 scope_ui_target(ScopeUiTests)
 

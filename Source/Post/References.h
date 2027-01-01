@@ -78,6 +78,13 @@ public:
         return v[(size_t) i];
     }
 
+    // Whose curves are stored from now on: an unnamed one is called after it.
+    void setOwner (const juce::String& name)
+    {
+        const auto n = cleanName (name);
+        const juce::ScopedLock sl (m_lock);
+        m_owner = n;
+    }
     // Adds a curve in the next slot; false (and nothing kept) when the tab's
     // slots are full or the curve has no data. An empty name gets the first
     // free "Curve N". Values are made finite (NaN 0, an infinity the largest
@@ -307,11 +314,13 @@ public:
     }
 
 private:
-    static juce::String freeName (const std::vector<Curve>& v)
+    // The owner's name cut so the number still fits.
+    juce::String freeName (const std::vector<Curve>& v) const
     {
+        const auto whose = m_owner.isEmpty() ? juce::String ("Curve") : m_owner.substring (0, kMaxNameLen - 3).trim();
         for (int n = 1;; ++n)
         {
-            const auto name = "Curve " + juce::String (n);
+            const auto name = whose + " " + juce::String (n);
             bool used = false;
             for (const auto& c : v) used = used || c.name == name;
             if (! used) return name;
@@ -325,6 +334,7 @@ private:
     using Encoded = std::map<juce::String, juce::String>;   // a curve's series as saved
 
     juce::CriticalSection m_lock;
+    juce::String m_owner;   // setOwner
     std::array<std::vector<Curve>, kNumTabs> m_tabs;
     std::array<std::vector<Encoded>, kNumTabs> m_enc;   // m_tabs' series, encoded: slot for slot
     std::array<bool, kNumTabs> m_legacy {};

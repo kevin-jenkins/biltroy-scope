@@ -68,6 +68,9 @@ public:
                     m_measureBtn.setToggleState (false, juce::dontSendNotification);
                     repaint(); return true; }
 
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (TransferView* other) { m_behind = other; repaint(); }
     // The plot's look (the Biltroy theme's).
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
     // Two plots side by side over the ramp's range, under the TEST tabs' row:
@@ -161,7 +164,9 @@ private:
     Range inRange() const;                  // the RMS levels the ramp fills, out to 5 dB
     Range gainRange() const;                // the gain change's, from what is measured
     struct Series { Engine::Curve curve; juce::Colour colour; juce::String name, shortName; };
-    std::vector<Series> shownSeries() const;
+    std::vector<Series> shownSeries() const { return seriesOf (m_style.postName); }
+    std::vector<Series> seriesOf (const juce::String& plugin) const;   // empty: the one plugin there is
+    std::vector<Series> behindSeries() const;
     std::vector<scope::plot::LegendItem> legendItems (const std::vector<Series>&) const;
     float cursorInputDb() const;            // the input level under the cursor, on the nearer plot
     scope::plot::Plot levelPlot() const;
@@ -187,6 +192,7 @@ private:
                      const std::vector<Series>&) const;
     void drawMeasurePrompt (juce::Graphics&) const;
 
+    juce::Component::SafePointer<TransferView> m_behind;
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     HoverCursor m_cursor;
     // Zoom, Scope's look only: level in vs out and the gain change, the input

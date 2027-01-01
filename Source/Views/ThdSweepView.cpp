@@ -256,6 +256,9 @@ scope::plot::Plot ThdSweepView::plot() const
     float peak = 0.0f;
     for (int i = 0; i < m_dist.size(); ++i)
         if (m_dist.thdOk[(size_t) i]) peak = juce::jmax (peak, m_dist.thdPct[(size_t) i], m_dist.thdFloorPct[(size_t) i]);
+    if (m_behind != nullptr)
+        for (int i = 0; i < m_behind->m_dist.size(); ++i)
+            if (thdRead (m_behind->m_dist, i)) peak = juce::jmax (peak, m_behind->m_dist.thdPct[(size_t) i]);
     for (const auto& s : stored())
         for (float v : s.thd) if (std::isfinite (v)) peak = juce::jmax (peak, v);
     // Topped one decade (20 dB) above the highest reading, never above 100 %.
@@ -292,6 +295,8 @@ void ThdSweepView::drawCurves (juce::Graphics& g, const scope::plot::Plot& p) co
         const std::vector<double> hz (s.hz.begin(), s.hz.end());
         p.strokeReference (g, curve (p, hz, s.thd, {}), m_style.reference, s.dash);
     }
+    if (m_behind != nullptr && m_behind->m_dist.valid)
+        p.strokeBehind (g, curve (p, m_behind->m_dist.freqHz, m_behind->m_dist.thdPct, m_behind->thdShown()), m_behind->m_style);
     if (! m_dist.valid) return;
     const auto thd = curve (p, m_dist.freqHz, m_dist.thdPct, thdShown());
     fillUnderRuns (g, p, thd, m_style.post.withMultipliedAlpha (m_style.postFillAlpha));
@@ -311,7 +316,8 @@ std::vector<scope::plot::LegendItem> ThdSweepView::legend() const
 {
     std::vector<scope::plot::LegendItem> items;
     if (m_dist.valid)
-        items = { { kFloorName, m_style.pre.withMultipliedAlpha (m_style.preAlpha) }, { kThdName, m_style.post } };
+        items = { { kFloorName, m_style.pre.withMultipliedAlpha (m_style.preAlpha) }, scope::plot::postItem (m_style, kThdName) };
+    if (m_behind != nullptr && m_behind->m_dist.valid) items.push_back (scope::plot::behindItem (m_behind->m_style));
     const auto refs = m_slots.legend (m_style.reference, [] (const scope::refs::Curve& c) { return drawable (c); });
     items.insert (items.end(), refs.begin(), refs.end());
     return items;
@@ -340,6 +346,8 @@ juce::StringArray ThdSweepView::readoutRows (int i) const
     rows.add (hzText (m_dist.freqHz[(size_t) i]));
     const float thd = m_dist.thdPct[(size_t) i];
     rows.add (thdName (i) + " " + (m_dist.thdFl[(size_t) i] ? juce::String ("<fl") : levelText (thd)));
+    if (m_behind != nullptr && i < m_behind->m_dist.size() && m_behind->m_dist.freqHz[(size_t) i] == m_dist.freqHz[(size_t) i] && thdRead (m_behind->m_dist, i))
+        rows.add (scope::plot::behindItem (m_behind->m_style).name + "  " + levelText (m_behind->m_dist.thdPct[(size_t) i]));
     for (int n = 2; n <= 3; ++n)
     {
         if (m_dist.ok (n, i))      rows.add ("H" + juce::String (n) + " " + levelText (m_dist.pct (n, i)));
@@ -610,7 +618,7 @@ scope::exporting::Table ThdSweepView::exportTable() const
     {
         t.x = m_dist.freqHz;
         const auto read = thdShown(), floor = floorShown();
-        auto& thd = t.add ("Through your plugin THD (%)").values;
+        auto& thd = t.add (scope::plot::postNameOr (m_style, "Through your plugin") + " THD (%)").values;
         for (size_t i = 0; i < t.x.size() && i < read.size() && i < m_dist.thdPct.size(); ++i)
             if (read[i]) thd[i] = m_dist.thdPct[i];
         auto& fl = t.add ("Measurement floor THD (%)").values;

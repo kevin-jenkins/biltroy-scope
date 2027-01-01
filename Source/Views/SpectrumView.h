@@ -38,6 +38,9 @@ public:
     enum class SmoothPreset { Fast, Medium, Slow };
     void setSmoothPreset (SmoothPreset p);
 
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (SpectrumView* other) { m_behind = other; repaint(); }
     // The plot's look (the Biltroy theme's).
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
@@ -169,9 +172,15 @@ private:
     bool m_showAvg = true;
     // The long-term average lines are smoothed over this many bins each side.
     static constexpr int kAvgSmoothHalf = 2;
+    using Bins = std::array<float, PostProcessor::kNumSpecBins>;
+    juce::Path livePath (const scope::plot::Plot&, const Bins& mags, float binW, float width) const;
+    std::vector<juce::Point<float>> avgPoints (const scope::plot::Plot&, const Bins& avg, float binW) const;
+    void drawBehind (juce::Graphics&, const scope::plot::Plot&) const;   // its average where those show, or its live curve
+    static constexpr float kAvgStroke = 1.5f;
     // One bin of an average line, smoothed as it is drawn.
     static float smoothedAvg (const std::array<float, PostProcessor::kNumSpecBins>& avg, int bin);
     static float magToDb (float mag) { return 20.0f * std::log10 (juce::jmax (mag, 1.0e-6f)); }
+    juce::Component::SafePointer<SpectrumView> m_behind;
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     // The one place Tone's margins and axes live: drawing, clipping,
@@ -195,7 +204,7 @@ private:
     std::vector<MarkerLayout> markerLayout (const scope::plot::Plot&, float binW) const;
     juce::Rectangle<float> drawMarker (juce::Graphics&, const MarkerLayout&, int row) const;
     // drawHover's parts.
-    struct HoverText { juce::String freq, post, pre, delta; juce::Colour pillColour; };
+    struct HoverText { juce::String freq, post, pre, behind, delta; juce::Colour pillColour; };
     struct TipBox { float x = 0, y = 0, w = 0, h = 0, contentW = 0; };
     void drawHairline (juce::Graphics&, const scope::plot::Plot&, float hx) const;
     void drawHoverDot (juce::Graphics&, const scope::plot::Plot&, float hx, float dotDb, juce::Colour) const;

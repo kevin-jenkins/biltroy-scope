@@ -388,6 +388,7 @@ TransferView::Range TransferView::gainRange() const
     };
     for (int c = 0; c < Engine::kCurves; ++c) scan (m_tr.outDb[c], m_tr.valid[c]);
     for (const auto& s : stored()) scan (s.out, s.valid);
+    for (const auto& s : behindSeries()) scan (m_behind->m_tr.outDb[s.curve], m_behind->m_tr.valid[s.curve]);
     mn = juce::jmax (mn, -60.0f);   // a gate's floor: keep the rest of the curve readable
     mx = juce::jmin (mx,  24.0f);
     const float step = gridStep (juce::jmax (6.0f, mx - mn), { 3.0f, 6.0f, 12.0f });
@@ -416,7 +417,7 @@ juce::Rectangle<float> TransferView::gainPlotRectForTest()  const { return gainP
 
 // What to draw: the ways up and down apart when Pre says which is which,
 // else every window (an older Pre, or the injected test seam).
-std::vector<TransferView::Series> TransferView::shownSeries() const
+std::vector<TransferView::Series> TransferView::seriesOf (const juce::String& plugin) const
 {
     auto count = [this] (Engine::Curve c)
     {
@@ -428,12 +429,19 @@ std::vector<TransferView::Series> TransferView::shownSeries() const
     const bool up = count (Engine::Rising) > 1, down = count (Engine::Falling) > 1;
     if (up || down)
     {
-        if (up)   series.push_back ({ Engine::Rising,  m_style.post, down ? "Level rising" : "Your plugin", down ? "up" : "" });
-        if (down) series.push_back ({ Engine::Falling, m_style.postAverage, "Level falling", "down" });
+        auto way = [&plugin] (const char* words) { return plugin.isEmpty() ? juce::String ("Level ") + words : plugin + ", level " + words; };
+        if (up)   series.push_back ({ Engine::Rising,  m_style.post, down ? way ("rising") : (plugin.isEmpty() ? juce::String ("Your plugin") : plugin), down ? "up" : "" });
+        if (down) series.push_back ({ Engine::Falling, m_style.postAverage, way ("falling"), "down" });
     }
     else if (count (Engine::AllWindows) > 1)
-        series.push_back ({ Engine::AllWindows, m_style.post, "Your plugin", "" });
+        series.push_back ({ Engine::AllWindows, m_style.post, (plugin.isEmpty() ? juce::String ("Your plugin") : plugin), "" });
     return series;
+}
+
+std::vector<TransferView::Series> TransferView::behindSeries() const
+{
+    if (m_behind == nullptr) return {};
+    return m_behind->seriesOf (scope::plot::behindItem (m_behind->m_style).name);
 }
 
 std::vector<scope::plot::LegendItem> TransferView::legendItems (const std::vector<Series>& series) const
@@ -443,7 +451,8 @@ std::vector<scope::plot::LegendItem> TransferView::legendItems (const std::vecto
     if (series.empty() && refs.empty()) return legend;
     legend.push_back ({ "No change", m_style.reference, true });
     legend.insert (legend.end(), refs.begin(), refs.end());
-    for (const auto& s : series) legend.push_back ({ s.name, s.colour, false });
+    for (const auto& s : series) legend.push_back ({ s.name, s.colour, m_style.postDashed, scope::plot::kPostDash });
+    for (const auto& s : behindSeries()) legend.push_back ({ s.name, s.colour, m_behind->m_style.postDashed, scope::plot::kPostDash });
     return legend;
 }
 
@@ -549,8 +558,10 @@ void TransferView::drawPlot (juce::Graphics& g, const scope::plot::Plot& p, bool
         // Stored curves offset as the live one is, so they coincide at an edge.
         for (const auto& s : pass.stored)
             p.strokeReference (g, curvePath (p, s.out, s.valid, gain, in), m_style.reference, s.dash);
+        for (const auto& s : behindSeries())
+            p.strokeBehind (g, curvePath (p, m_behind->m_tr.outDb[s.curve], m_behind->m_tr.valid[s.curve], gain, in), m_behind->m_style, s.colour);
         for (const auto& s : pass.series)
-            p.strokeLine (g, curvePath (p, m_tr.outDb[s.curve], m_tr.valid[s.curve], gain, in), s.colour,
+            p.strokeLive (g, curvePath (p, m_tr.outDb[s.curve], m_tr.valid[s.curve], gain, in), s.colour,
                           m_style.postStroke, m_style.glow);
     }
     if (pass.fit.compresses)   // named once, where the curve leaves the top of the well clear
@@ -597,6 +608,9 @@ void TransferView::drawCursor (juce::Graphics& g, const scope::plot::Plot& lp, c
         lDots.push_back ({ lp.yInWell (lp.y (juce::jlimit ((float) lp.yAxis().lo, (float) lp.yAxis().hi, out)), w), s.colour });
         gDots.push_back ({ gp.yInWell (gp.y (juce::jlimit ((float) gp.yAxis().lo, (float) gp.yAxis().hi, out - inDb)), w), s.colour });
     }
+    for (const auto& s : behindSeries())
+            if (m_behind->m_tr.valid[s.curve][(size_t) b])
+                rows.add (s.name + "  " + juce::String (m_behind->m_tr.outDb[s.curve][(size_t) b] - inDb, 1) + " dB");
     const float gx = gp.x (inDb);
     lp.drawCursorLine (g, lp.x (inDb), lDots);
     gp.drawCursorLine (g, gx, gDots);

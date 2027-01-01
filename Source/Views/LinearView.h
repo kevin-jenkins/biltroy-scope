@@ -139,6 +139,9 @@ public:
     // The row's controls: Scope's size.controlHeight and size.segmentHeight.
     static constexpr int kControlH = TitleRow::kHeight, kSegmentH = TitleRow::kSegmentH;
 
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (LinearView* other) { m_behind = other; repaint(); }
     // The plots' look (the Biltroy theme's).
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
@@ -265,6 +268,9 @@ private:
     static const std::vector<float>& valuesOf (const Curve&, Quantity);
     struct RefPaths;
     const RefPaths& storedPaths (const scope::plot::Plot&, Quantity, double top) const;
+    // The other plugin, where both show their one curve: L / R, Mid / Side and the levels are this one's alone.
+    const LinearView* behind() const
+    { return m_behind != nullptr && m_behind->m_frames > 0 && ! m_byLevel && ! m_behind->m_byLevel && m_curves == CurvesOne && m_behind->m_curves == CurvesOne ? m_behind.getComponent() : nullptr; }
     void drawPanelCurves (juce::Graphics&, const scope::plot::Plot&, Quantity) const;
     // paint's stages after the panels.
     void drawTitleNotes (juce::Graphics&, const Panels&) const;
@@ -340,6 +346,7 @@ private:
     int   m_latSamples = 0;                    // measured bulk latency (samples)
     float m_latMs      = 0.0f;                  // …in ms (compensated out of phase)
 
+    juce::Component::SafePointer<LinearView> m_behind;
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
 
     juce::TextButton m_measureBtn { "Measure" };

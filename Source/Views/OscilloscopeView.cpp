@@ -231,7 +231,22 @@ void OscilloscopeView::update()
     {
         pairShown();
         judge();
+        readBehind();
     }
+    else if (m_behindPost.empty() && ! m_frozen)
+        readBehind();   // it may not have heard the end of our moment yet
+}
+
+// Another plugin's output over the stretch held here, looked for from each
+// moment taken until found. Frozen, it stays with the moment.
+void OscilloscopeView::readBehind()
+{
+    m_behindPost = m_behind != nullptr ? m_moment.outputOf (m_behind->m_moment) : std::vector<float>();
+}
+
+scope::analysis::Shape OscilloscopeView::behindShape() const
+{
+    return scope::analysis::measureShape (m_behindPost.data() + shownFirst(), shownCount());
 }
 
 float OscilloscopeView::levelChangeDb() const
@@ -260,6 +275,7 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
     m_checked = {};
     if (m_moment.hasMoment()) pairShown();
     judge();
+    readBehind();
     repaint();
 }
 
@@ -269,15 +285,30 @@ void OscilloscopeView::setSnapshotForTest (const std::vector<float>& pre, const 
 float OscilloscopeView::postGain() const
 {
     if (outputSilent()) return 1.0f;   // a silenced output's residue isn't blown up to the input's loudness
-    return (m_matchLevels && m_moment.shapePost().rms > kAudibleRms && m_moment.shapePre().rms > kAudibleRms)
-         ? juce::jlimit (1.0f / 16.0f, 16.0f, m_moment.shapePre().rms / m_moment.shapePost().rms) : 1.0f;
+    return gainOf (m_moment.shapePost());
+}
+
+float OscilloscopeView::gainOf (const scope::analysis::Shape& output) const
+{
+    const auto& pre = m_moment.shapePre();
+    return m_matchLevels && output.rms > kAudibleRms && pre.rms > kAudibleRms
+         ? juce::jlimit (1.0f / 16.0f, 16.0f, pre.rms / output.rms) : 1.0f;
+}
+
+// As postGain: a silenced output isn't blown up.
+float OscilloscopeView::behindGain() const
+{
+    const auto theirs = behindShape();
+    return theirs.peak > scope::LoudestMoment::kSilentPeak ? gainOf (theirs) : 1.0f;
 }
 
 // The smallest of 1 / 0.5 / 0.25 / 0.125 that fits both traces, so quiet
 // material still fills the height.
 float OscilloscopeView::shownRange() const
 {
-    const float tallest = juce::jmax (m_moment.shapePre().peak, m_moment.shapePost().peak * postGain());
+    float tallest = juce::jmax (m_moment.shapePre().peak, m_moment.shapePost().peak * postGain());
+    if (showsBehind())
+        tallest = juce::jmax (tallest, behindShape().peak * behindGain());
     float range = 1.0f;
     while (range > 0.125f && tallest > 0.0f && tallest < range * 0.45f) range *= 0.5f;
     return range;
@@ -374,6 +405,8 @@ void OscilloscopeView::drawTraces (juce::Graphics& g, const scope::plot::Plot& p
     const float gain = postGain();
     drawCeiling (g, p, juce::jmin (m_moment.shapePost().peak * gain, range));
     p.strokePre  (g, tracePath (p, m_moment.held (Ch::kPre), 1.0f, range));
+    if (showsBehind())
+        p.strokeBehind (g, tracePath (p, m_behindPost, behindGain(), range), m_behind->m_style);
     p.strokePost (g, tracePath (p, m_moment.held (Ch::kPost), gain, range));
 }
 
@@ -451,10 +484,12 @@ std::vector<scope::plot::LegendItem> OscilloscopeView::legendItems() const
     const float gain = postGain();
     const float peakDb = juce::Decibels::gainToDecibels (m_moment.shapePost().peak, kSilentPeakDb);
     const bool scaled = std::abs (gain - 1.0f) > 0.01f;
-    return { { "Into your plugin", m_style.pre },
+    std::vector<scope::plot::LegendItem> items { { scope::plot::preNameOr (m_style, "Into your plugin"), m_style.pre },
              { "Output peak " + juce::String (peakDb, 1).replace ("-", kMinus) + " dBFS"
                    + (scaled ? ", level-matched" : ""), m_style.ceiling, true },
-             { scaled ? "Out of your plugin (level-matched)" : "Out of your plugin", m_style.post } };
+             scope::plot::postItem (m_style, scaled ? "Out of your plugin (level-matched)" : "Out of your plugin") };
+    if (showsBehind()) items.push_back (scope::plot::behindItem (m_behind->m_style));
+    return items;
 }
 
 // In the title's row when it fits right of the title (drawTitle's layout:
@@ -536,9 +571,9 @@ scope::exporting::Table OscilloscopeView::exportTable() const
     if (! m_moment.hasMoment() || n < 2 || first < 0 || first + n > (int) m_moment.held (Ch::kPost).size() || first + n > (int) m_moment.held (Ch::kPre).size())
         return t;
     for (int i = 0; i < n; ++i) t.x.push_back ((double) i / (n - 1) * windowMs());
-    auto& pre = t.add ("Into your plugin").values;
+    auto& pre = t.add (scope::plot::preNameOr (m_style, "Into your plugin")).values;
     for (int i = 0; i < n; ++i) pre[(size_t) i] = m_moment.held (Ch::kPre)[(size_t) (first + i)];
-    auto& out = t.add ("Out of your plugin").values;   // as drawn: level-matched when asked
+    auto& out = t.add (scope::plot::postNameOr (m_style, "Out of your plugin")).values;   // as drawn: level-matched when asked
     const float g = postGain();
     for (int i = 0; i < n; ++i) out[(size_t) i] = m_moment.held (Ch::kPost)[(size_t) (first + i)] * g;
     return t;

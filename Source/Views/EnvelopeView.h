@@ -37,6 +37,9 @@ public:
     void resized ()                   override;
     void update  ();
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (EnvelopeView* other) { m_behind = other; rescale(); repaint(); }
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     bool isMeasureActive() const override { return m_measureActive; }
@@ -105,6 +108,7 @@ private:
 
     juce::Rectangle<float> titleRow() const;
     scope::plot::Plot plot() const;
+    float peakGr() const;
     void rescale();
     int  validBins() const;
     std::vector<scope::plot::LegendItem> legend() const;
@@ -139,6 +143,7 @@ private:
     static const std::array<Range, 15>& ranges();
     Range m_range { 6.0f, 2.0f };
 
+    juce::Component::SafePointer<EnvelopeView> m_behind;
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     juce::TextButton m_measureBtn { "Measure" };
     ReferenceSlots   m_slots;   // the stored curves

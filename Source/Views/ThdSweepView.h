@@ -37,6 +37,9 @@ public:
     void resized ()                   override;
     void update  ();                    // timer: a new result, progress, the processor's state
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (ThdSweepView* other) { m_behind = other; repaint(); }
     void setPlotStyle (const scope::plot::PlotStyle& s);
     // THD or Kernels, at the title row's left (PostTabs keeps it in step).
     DistortionModeSegments& modeSegments() noexcept { return m_modeSeg; }
@@ -160,6 +163,7 @@ private:
     }
 
     PostProcessor& m_proc;
+    juce::Component::SafePointer<ThdSweepView> m_behind;
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     scope::SweepDistortion m_dist;
     uint32_t m_gen = 0;

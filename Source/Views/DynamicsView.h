@@ -47,6 +47,9 @@ public:
     void reset   ();   // clear all accumulated readings and history (keeps the zoom)
     void resetReadings();   // clear the cut readings only (average, peak hold, now); keeps the waveform
     void openOptionsForTest() { m_options.setOpen (true); }
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (DynamicsView* other) { m_behind = other; repaint(); }
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
     // Test seam: a steady picture without audio. A Pre and a Post envelope
     // (Post squashed), a cut history from 0 to -4 dB, and the readouts, at
@@ -82,6 +85,7 @@ public:
         r.average = average; r.peakHold = peakHold; r.preDb = preDb; r.postDb = postDb;
         judge();
     }
+    float grFloorForTest() const { return grFloorDb(); }   // the cut lane's lower edge, dB
     float avgGrForTest() const { return m_grStats.readings().average; }   // the 30 s average cut, dB
     float cutNowForTest() const { return m_grStats.readings().cutNow; }   // "Cut now", dB
     float waveScaleForTest() const { return m_scale.scale(); }
@@ -132,6 +136,7 @@ private:
 
     //──────────────────────────────────────────────────────────────────────────
     PostProcessor& m_proc;
+    juce::Component::SafePointer<DynamicsView> m_behind;
     scope::plot::PlotStyle      m_style = scope::theme::plotStyle();
     bool                      m_preConnected     = false;
 
@@ -164,7 +169,11 @@ private:
     // The gain-reduction lane, and its stages.
     void drawGrMeter  (juce::Graphics&, juce::Rectangle<float>);
     struct GrArea;
+    float grDeepestDb() const;
     float grFloorDb() const;
+    juce::Path grPath (const GrArea&) const;
+    bool showsLevelBehind() const;   // the two histories are the same seconds across
+    void drawLegendOver (juce::Graphics&, const scope::plot::Plot&, juce::Rectangle<float> titleRow, std::vector<scope::plot::LegendItem>) const;
     void drawGrGrid (juce::Graphics&, const scope::plot::Plot&, const GrArea&) const;
     void drawGrHistory (juce::Graphics&, const scope::plot::Plot&, const GrArea&) const;
     void drawNoPreOverlay (juce::Graphics&, const GrArea&) const;

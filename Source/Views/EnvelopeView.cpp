@@ -82,11 +82,17 @@ const std::array<EnvelopeView::Range, 15>& EnvelopeView::ranges()
     return r;
 }
 
-void EnvelopeView::rescale()
+float EnvelopeView::peakGr() const
 {
     float peak = 0.0f;
     for (int b = 0; b < kBins; ++b)
         if (m_env.valid[(size_t) b]) peak = juce::jmax (peak, m_env.grDb[(size_t) b]);
+    return peak;
+}
+
+void EnvelopeView::rescale()
+{
+    float peak = juce::jmax (peakGr(), m_behind != nullptr ? m_behind->peakGr() : 0.0f);
     for (const auto& c : m_slots.slots())   // a stored curve stays in view beside a smaller live one
         if (const auto* gr = c.get ("gr"); gr != nullptr && gr->size() == (size_t) kBins)
             for (float v : *gr) if (std::isfinite (v)) peak = juce::jmax (peak, v);
@@ -179,7 +185,8 @@ scope::plot::Plot EnvelopeView::plot() const
 std::vector<scope::plot::LegendItem> EnvelopeView::legend() const
 {
     std::vector<scope::plot::LegendItem> items;
-    if (validBins() >= 2) items.push_back ({ kPostName, m_style.post });
+    if (validBins() >= 2) items.push_back (scope::plot::postItem (m_style, kPostName));
+    if (m_behind != nullptr && m_behind->validBins() >= 2) items.push_back (scope::plot::behindItem (m_behind->m_style));
     // Each stored curve this tab can draw, in its slot's pattern.
     int slot = 0;
     for (const auto& c : m_slots.slots())
@@ -358,6 +365,8 @@ juce::StringArray EnvelopeView::readoutRows (float ms) const
     juce::StringArray rows;
     rows.add (juce::String (juce::roundToInt (ms)) + " ms");
     rows.add ("GR " + juce::String (*gr, 2) + " dB");
+    if (m_behind != nullptr)
+        if (const auto theirs = m_behind->grAt (ms, false)) rows.add (scope::plot::behindItem (m_behind->m_style).name + "  " + juce::String (*theirs, 2) + " dB");
     return rows;
 }
 
@@ -408,6 +417,12 @@ void EnvelopeView::paint (juce::Graphics& g)
             drawStep (g, p, kStepDownMs, kStepDown);
         }
         drawStored (g, p);
+        if (m_behind != nullptr && m_behind->validBins() >= 2)
+        {
+            std::vector<float> valid (kBins);
+            for (int b = 0; b < kBins; ++b) valid[(size_t) b] = m_behind->readable (b) ? 1.0f : 0.0f;
+            p.strokeBehind (g, curve (p, m_behind->m_env.grDb.data(), valid.data()), m_behind->m_style);   // on this one's scale
+        }
         drawCurve (g, p);
         drawAttack (g, p);
     }
@@ -451,7 +466,7 @@ scope::exporting::Table EnvelopeView::exportTable() const
     for (int b = 0; b < kBins; ++b) t.x.push_back (binMs (b));
     if (validBins() >= 2)
     {
-        auto& c = t.add ("Your plugin gain change (dB)").values;
+        auto& c = t.add (scope::plot::postNameOr (m_style, kPostName) + " gain change (dB)").values;
         for (int b = 0; b < kBins; ++b)
             if (readable (b)) c[(size_t) b] = -m_env.grDb[(size_t) b];
     }

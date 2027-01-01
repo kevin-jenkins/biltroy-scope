@@ -36,6 +36,9 @@ public:
     void resized ()                   override;
     void update  ();
     ViewTheme::Summary summary() const;   // one-line plain-language verdict for the banner
+    // The same tab of another plugin, whose curve is drawn behind this one's;
+    // null for none. Not owned: one that goes takes its curve with it.
+    void setBehind (ImdView* other) { m_behind = other; repaint(); }
     void setPlotStyle (const scope::plot::PlotStyle& s) { m_style = s; repaint(); }
 
     // Set by the tab: the twin tone shown (scope::ToneShape) and whether it plays.
@@ -96,6 +99,7 @@ private:
     static juce::String productName (const scope::imd::Standard&, int index);
 
     PostProcessor& m_proc;
+    juce::Component::SafePointer<ImdView> m_behind;
     scope::plot::PlotStyle m_style = scope::theme::plotStyle();
     scope::plot::Zoom      m_zoom;
     ToneShapeSegments    m_shapeSeg;

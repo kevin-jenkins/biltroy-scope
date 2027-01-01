@@ -177,6 +177,12 @@ public:
     struct WindowSize { int width = 0, height = 0; };
     // Applies the project's tabs and settings; returns its window size, if it kept one.
     std::optional<WindowSize> applyHostState();
+    // The tabs' settings on their own; and taking on another window's. Unlike
+    // a load, that stops no measurement but one the new tab or signal ends,
+    // and starts none over but one whose own settings changed. Its aliasing
+    // readings stay its own. Not an edit: pushState() saves it.
+    juce::ValueTree options();
+    void follow (const juce::ValueTree& options);
 
     // ── Callbacks for the chrome around it
     std::function<void()> onTabChanged;        // after switchTab
@@ -213,6 +219,13 @@ public:
         m_envelopeView.setPlotStyle (s);
     }
 
+    // Another plugin's tabs, whose curve each graph draws behind this one's
+    // (drawn with its own style: setPlotStyle); null for none. Not owned.
+    // Keep both on the same tab, ticked and with the same options: a tab
+    // measures only while it shows. Each measures for itself. The Distortion tab's
+    // kernels show one plugin only.
+    void setBehind (PostTabs* other);
+
     LinearView&       linearView()       noexcept { return m_linearView; }
     TransferView&     transferView()     noexcept { return m_transferView; }
     EnvelopeView&     envelopeView()     noexcept { return m_envelopeView; }
@@ -240,8 +253,11 @@ private:
     MeasureControl*       measureControl (int tab);
     const MeasureControl* measureControl (int tab) const;
     bool toneIsTabs (int tab) const;   // the tone plays as that tab's own signal
+    void stopToneOfAnotherTab();
     void syncNullListen();   // Post plays the difference only while Null shows, Listen is on and the delay is known
     void stimulusChanged();
+    void applyOptions (const juce::ValueTree& ui, const juce::ValueTree& now);
+    void applyTab (const juce::ValueTree& ui);
     void setToneViewActive (bool on);      // the shape's own view (Harmonics or IMD) starts or holds
 
     PostProcessor& m_proc;
