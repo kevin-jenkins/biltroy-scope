@@ -389,7 +389,9 @@ void ThdSweepView::drawCursor (juce::Graphics& g, const scope::plot::Plot& p) co
 }
 
 // What the tab is doing, in words: empty when there is a curve and nothing new.
-juce::String ThdSweepView::statusText() const
+juce::String ThdSweepView::statusText() const { return scope::plot::inWords (m_style, ownStatus()); }
+
+juce::String ThdSweepView::ownStatus() const
 {
     // The EQ curve's family by level has the sweep: this tab's result
     // waits.

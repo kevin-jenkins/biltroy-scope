@@ -296,11 +296,11 @@ bool ImdView::toneFits() const
 juce::String ImdView::wellMessage() const
 {
     if (! toneFits())
-        return juce::String (standard().name) + " needs a sample rate of 44.1 kHz or more: its highest product is past Nyquist";
+        return scope::plot::inWords (m_style, juce::String (standard().name) + " needs a sample rate of 44.1 kHz or more: its highest product is past Nyquist");
     if (! hasResult())
-        return juce::String (Names::kStartTone) + " - Pre plays two tones (" + standard().signal + ") through your plugin";
+        return scope::plot::inWords (m_style, juce::String (Names::kStartTone) + " - Pre plays two tones (" + standard().signal + ") through your plugin");
     if (m_res.frames > 0 && ! m_res.post.valid)
-        return "The two tones aren't coming through your plugin clearly - there is nothing to measure against";
+        return scope::plot::inWords (m_style, "The two tones aren't coming through your plugin clearly - there is nothing to measure against");
     return {};
 }
 

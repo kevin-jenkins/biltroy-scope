@@ -623,8 +623,8 @@ void TransferView::drawMeasurePrompt (juce::Graphics& g) const
 {
     g.setFont (m_style.legendFont.withHeight (m_style.legendFont.getHeight() + 2.0f));
     g.setColour (m_style.legendText);
-    g.drawText (juce::String (Names::kPressMeasure) + " - Pre ramps a tone from " + dbText (m_ramp.startDb) + " to " + dbText (m_ramp.endDb)
-                    + " dBFS to map how hard your plugin compresses",
+    g.drawText (scope::plot::inWords (m_style, juce::String (Names::kPressMeasure) + " - Pre ramps a tone from " + dbText (m_ramp.startDb)
+                                                   + " to " + dbText (m_ramp.endDb) + " dBFS to map how hard your plugin compresses"),
                 getLocalBounds().reduced (20), juce::Justification::centred);
 }
 

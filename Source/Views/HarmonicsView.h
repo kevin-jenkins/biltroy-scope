@@ -255,6 +255,7 @@ private:
     int  drawPairRow      (juce::Graphics&, Column, int y, const juce::String& label,
                            const juce::String& pre, const juce::String& post) const;
     void drawSectionTitle (juce::Graphics&, Column, int y, const juce::String&) const;
+    void setScanTip();
     juce::String toneLabel() const { return m_style.preName.isEmpty() ? "Pre" : "Tone"; }   // named, Pre is a track, and this is the test tone alone
     void drawReadoutRow   (juce::Graphics&, Column, int y, const juce::String& label,
                            const juce::String& value, juce::Colour, int valueX = kValueX) const;

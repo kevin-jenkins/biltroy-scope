@@ -130,7 +130,8 @@ private:
     juce::Rectangle<float> statusRect (const scope::plot::Plot&) const;
     std::vector<scope::plot::LegendItem> legend() const;
     int  pointAt (double hz) const;   // the result's point nearest hz
-    juce::String statusText() const;
+    juce::String statusText() const;   // ownStatus, as the host puts it
+    juce::String ownStatus() const;
     juce::String frozenLabel() const;
     juce::String thdName (int i) const;
     juce::StringArray readoutRows (int i) const;

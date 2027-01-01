@@ -93,7 +93,8 @@ private:
     void drawStatus  (juce::Graphics&, const scope::plot::Plot&) const;
     void drawCursor  (juce::Graphics&, const scope::plot::Plot&) const;
     std::vector<scope::plot::LegendItem> legend() const;
-    juce::String statusText() const;
+    juce::String statusText() const;   // ownStatus, as the host puts it
+    juce::String ownStatus() const;
     bool notHearingPre() const { return m_proc.sweepStatus() == scope::SweepStatus::NotHearingPre; }
     juce::StringArray readoutRows (int i) const;
     int pointAt (double hz) const;

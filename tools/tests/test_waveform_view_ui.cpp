@@ -825,6 +825,19 @@ TEST_CASE ("Waveform curve: the delay comes from the alignment, checked on the m
         CHECK (r.v->thinnerTrimForTest() == 10);
         CHECK (r.v->curveNote().contains ("trim +10"));
         CHECK (r.v->curveNote().endsWith (Names::kCurveThinnerWhy));
+        const auto said = [&r] (const juce::String& answer)   // what's drawn, where a host answers the note with this
+        {
+            auto s = scope::theme::plotStyle();
+            s.words = [answer] (const juce::String& own) { return own.startsWith (Names::kCurveThinnerAt) ? answer : own; };
+            r.v->setPlotStyle (s);
+            return r.v->createComponentSnapshot (r.v->noteBoxForTest().getSmallestIntegerContainer());
+        };
+        const auto one = said ("One"), other = said ("Another answer");
+        bool differs = false;
+        for (int y = 0; y < one.getHeight(); ++y)
+            for (int x = 0; x < one.getWidth(); ++x) differs = differs || one.getPixelAt (x, y) != other.getPixelAt (x, y);
+        CHECK (differs);
+        r.v->setPlotStyle (scope::theme::plotStyle());
         CHECK (hiddenByNote (*r.v) == 0);   // in a corner the curve doesn't cross
         // Trimmed there, the curve is the saturator's and the note goes.
         r.v->trimSliderForTest().setValue (10.0, juce::sendNotificationSync);

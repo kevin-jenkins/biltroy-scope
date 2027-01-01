@@ -159,11 +159,11 @@ void OscilloscopeView::paintCurve (juce::Graphics& g) const
     {
         scope::waveshaper::drawCurve (g, p, m_style, geometry(), m_dots, m_curveRange);
         if (const auto note = curveNote(); note.isNotEmpty())
-            scope::waveshaper::drawNote (g, m_style, noteBox (p), note);
+            scope::waveshaper::drawNote (g, m_style, noteBox (p), scope::plot::inWords (m_style, note));
         return;
     }
     p.drawWell (g);
-    scope::waveshaper::drawMessage (g, p, m_style, curveMessage());
+    scope::waveshaper::drawMessage (g, p, m_style, scope::plot::inWords (m_style, curveMessage()));
 }
 
 // With no confirmed delay a pair would set an output sample against the

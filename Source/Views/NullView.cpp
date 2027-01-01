@@ -47,7 +47,7 @@ void NullView::update()
     m_verdictFrames = m_res.frames;
     m_verdict = scope::NullVerdict::next (m_verdict, m_res);
     if (listenNote() != noteWas) repaint (noteArea());
-    m_listenBtn.setNote (listenNote());
+    setListenTip();
 }
 
 juce::String NullView::listenNote() const
@@ -186,7 +186,7 @@ void NullView::drawNote (juce::Graphics& g) const
     const bool soloing = m_listenBtn.isAmber();
     g.setFont (m_style.messageFont);
     g.setColour (soloing ? scope::theme::colour (biltroy::theme::colour::accent::warning) : m_style.legendText);
-    g.drawFittedText (soloing ? soloCue() : listenNote(), noteArea(),
+    g.drawFittedText (scope::plot::inWords (m_style, soloing ? soloCue() : listenNote()), noteArea(),
                       soloing ? juce::Justification::centredRight : juce::Justification::centredLeft, 2);
 }
 
@@ -238,7 +238,7 @@ void NullView::drawEmpty (juce::Graphics& g, const Mapping& m) const
 {
     g.setFont (m_style.messageFont);
     g.setColour (m_style.legendText);
-    g.drawText (summary().text, m.plot.reduced (20.0f).toNearestInt(), juce::Justification::centred);
+    g.drawText (scope::plot::inWords (m_style, summary().text), m.plot.reduced (20.0f).toNearestInt(), juce::Justification::centred);
     m_zoom.drawNote (g, m.well);   // zoomed with nothing to show yet, still said
 }
 
@@ -340,6 +340,6 @@ scope::exporting::Table NullView::exportTable() const
         t.x.push_back (f);
         vs.push_back (m_res.relativeDb[k]);
     }
-    t.add ("Changed (dB re Pre)").values = vs;
+    t.add ("Changed (dB re " + scope::plot::preNameOr (m_style, "Pre") + ")").values = vs;
     return t;
 }
