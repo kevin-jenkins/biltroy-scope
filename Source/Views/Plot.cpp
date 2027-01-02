@@ -198,10 +198,14 @@ using ViewTheme::textWidth;
 
 void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items) const
 {
+    drawLegend (g, items, { m_rect.getX(), m_rect.getY() + kLegPad, m_rect.getWidth() - kLegPad, kLegRowH });
+}
+
+void Plot::dimUnderLegend (juce::Graphics& g, const std::vector<LegendItem>& items) const
+{
     if (items.empty()) return;
     g.setColour (m_style.well.withMultipliedAlpha (kLegBackAlpha));
     g.fillRect (legendBounds (items).expanded (kLegBackPad).getIntersection (m_rect));
-    drawLegend (g, items, { m_rect.getX(), m_rect.getY() + kLegPad, m_rect.getWidth() - kLegPad, kLegRowH });
 }
 
 float Plot::legendWidth (const std::vector<LegendItem>& items) const

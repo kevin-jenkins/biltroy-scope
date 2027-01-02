@@ -142,33 +142,50 @@ TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed")
     CHECK (roff > 20);
 }
 
-TEST_CASE ("Plot: a curve under the legend is dimmed, and nowhere else")
+TEST_CASE ("EQ curve: a flat curve under the legend is dimmed there, and nowhere else")
+{
+    LinearRig r;
+    auto& v = *r.v;
+    v.setSize (1000, 300);   // short, as another program's window may have it
+    const auto well = v.magPlotRectForTest();
+    const Plot p (scope::theme::plotStyle(), scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 100.0f, 100.0f },
+                  scope::plot::Axis::frequency(), scope::plot::Axis::linear (-60.0, 0.0));
+    const float legendW = p.legendWidth (v.legendForTest()), legendX = well.getRight() - 8.0f - legendW, midY = well.getY() + 8.0f + 7.0f;
+    const auto axis = v.magAxisForTest();
+    v.setFlatForTest ((float) (axis.hi - (axis.hi - axis.lo) * (midY + 4.0f - well.getY()) / well.getHeight()), 0.0f);
+    const auto img = v.createComponentSnapshot (v.getLocalBounds());
+    const auto brightest = [&] (float x)   // of the rows the curve is in, under the legend's own line
+    {
+        float most = 0.0f;
+        for (int y = (int) midY + 2; y < (int) midY + 7; ++y) most = juce::jmax (most, img.getPixelAt ((int) x, y).getBrightness());
+        return most;
+    };
+    const float wellB = scope::theme::plotStyle().well.getBrightness();
+    const float inGap = brightest (legendX + 16.5f), beside = brightest (legendX - 12.0f);   // between the line and its name
+    CHECK (beside > wellB + 0.4f);
+    CHECK (inGap < wellB + 0.25f * (beside - wellB));
+    CHECK (inGap > wellB + 0.02f);   // still there
+}
+
+TEST_CASE ("Plot: with no legend nothing is dimmed, and one wider than its well is dimmed inside it only")
 {
     const auto style = scope::theme::plotStyle();
-    juce::Image img (juce::Image::ARGB, 600, 200, true);
-    const Plot p (style, scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 600.0f, 200.0f },
+    juce::Image img (juce::Image::ARGB, 200, 100, true);
+    const Plot p (style, scope::plot::PlotGeometry {}, { 20.0f, 0.0f, 160.0f, 100.0f },
                   scope::plot::Axis::frequency(), scope::plot::Axis::linear (-60.0, 0.0));
-    const std::vector<scope::plot::LegendItem> items { { "Pre", style.pre }, { "Post", style.post } };
-    const auto box = p.legendBounds (items);
-    const auto flat = [&] (const std::vector<scope::plot::LegendItem>& legend)   // a curve as thick as the names are high
+    const auto whiteAt = [&] (const std::vector<scope::plot::LegendItem>& items, float x)
     {
-        juce::Graphics g (img);
-        p.drawWell (g);
-        g.setColour (juce::Colours::white);
-        g.fillRect (p.rect().withY (box.getY()).withHeight (box.getHeight()));
-        p.drawLegend (g, legend);
+        img.clear (img.getBounds(), juce::Colours::white);
+        {
+            juce::Graphics g (img);
+            p.dimUnderLegend (g, items);
+        }
+        return img.getPixelAt ((int) x, (int) p.rect().getY() + 15) == juce::Colours::white;
     };
-    const auto at = [&] (float x) { return img.getPixelAt ((int) x, (int) box.getCentreY() + 3).getBrightness(); };
-    const float inGap = box.getX() + 16.5f;   // between the first line and its name
-
-    flat (items);
-    CHECK (at (inGap) < style.well.getBrightness() + 0.2f);
-    CHECK (at (inGap) > style.well.getBrightness() + 0.02f);   // still there
-    CHECK (at (box.getX() - 10.0f) > 0.99f);
-    CHECK (at (p.rect().getRight() - 2.0f) > 0.99f);
-
-    flat ({});
-    CHECK (at (inGap) > 0.99f);
+    CHECK (whiteAt ({}, p.rect().getCentreX()));
+    const std::vector<scope::plot::LegendItem> wide { { "A name that is much longer than this well", style.post } };
+    CHECK_FALSE (whiteAt (wide, p.rect().getX() + 1.0f));
+    CHECK (whiteAt (wide, p.rect().getX() - 2.0f));
 }
 
 TEST_CASE ("Plot style: Tone and EQ curve draw in the Biltroy theme by default, and in a style given them")
