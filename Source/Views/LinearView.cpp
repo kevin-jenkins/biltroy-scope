@@ -567,23 +567,14 @@ void LinearView::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const c
         p.drawTitle (g, t.first, t.second);
     }
     drawPanelGrid (g, p, q, vMin, vMax);
-    if (m_byLevel)
-    {
-        drawFamily (g, p);
-        m_zoom.drawBand (g, (size_t) panel, p);
-        p.drawLegend (g, levelLegend());
-        m_zoom.drawNote (g, (size_t) panel, p, { p.legendBounds (levelLegend()),
-                                                 q == QMag ? levelStatusBox (p) : juce::Rectangle<float>() });
-        return;
-    }
-    drawPanelCurves (g, p, q);
+    const auto items = m_byLevel || q == QMag ? legend() : std::vector<scope::plot::LegendItem>();
+    if (m_byLevel) drawFamily (g, p);
+    else           drawPanelCurves (g, p, q);
+    p.dimUnderLegend (g, items);
     m_zoom.drawBand (g, (size_t) panel, p);
-    if (q == QMag)
-    {
-        p.drawLegend (g, legend());
-        if (m_frames > 0) m_terms.add (help::Term::coherence, p.legendBounds (legend()));
-    }
-    m_zoom.drawNote (g, (size_t) panel, p, { q == QMag ? p.legendBounds (legend()) : juce::Rectangle<float>() });
+    p.drawLegend (g, items);
+    if (! m_byLevel && q == QMag && m_frames > 0) m_terms.add (help::Term::coherence, p.legendBounds (items));
+    m_zoom.drawNote (g, (size_t) panel, p, { p.legendBounds (items), m_byLevel && q == QMag ? levelStatusBox (p) : juce::Rectangle<float>() });
 }
 
 // Level lines on the panel's own round step; the octave-ish frequency set.

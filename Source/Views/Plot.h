@@ -146,7 +146,10 @@ public:
     void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;   // at the area's top
     void drawTitle   (juce::Graphics&, juce::Rectangle<float> r, const juce::String& plain, const juce::String& tech) const;   // centred in r
     void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well
-    // The same, right-aligned in a row of the caller's (a plot's header, say),
+    // For a view whose curves may run under that legend: dims them there, so the
+    // names read. After the curves, and before any words of the view's own.
+    void dimUnderLegend (juce::Graphics&, const std::vector<LegendItem>&) const;
+    // The same legend, right-aligned in a row of the caller's (a plot's header, say),
     // and the width it needs there.
     void  drawLegend  (juce::Graphics&, const std::vector<LegendItem>&, juce::Rectangle<float> row) const;
     float legendWidth (const std::vector<LegendItem>&) const;
