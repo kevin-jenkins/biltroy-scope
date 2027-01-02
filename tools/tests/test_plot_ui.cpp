@@ -148,7 +148,8 @@ TEST_CASE ("EQ curve: a flat curve under the legend is dimmed there, and nowhere
     auto& v = *r.v;
     v.setSize (1000, 300);   // short, as another program's window may have it
     const auto well = v.magPlotRectForTest();
-    const Plot p (scope::theme::plotStyle(), scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 100.0f, 100.0f },
+    const auto style = scope::theme::plotStyle();   // the plot keeps a reference
+    const Plot p (style, scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 100.0f, 100.0f },
                   scope::plot::Axis::frequency(), scope::plot::Axis::linear (-60.0, 0.0));
     const float legendW = p.legendWidth (v.legendForTest()), legendX = well.getRight() - 8.0f - legendW, midY = well.getY() + 8.0f + 7.0f;
     const auto axis = v.magAxisForTest();
@@ -160,7 +161,7 @@ TEST_CASE ("EQ curve: a flat curve under the legend is dimmed there, and nowhere
         for (int y = (int) midY + 2; y < (int) midY + 7; ++y) most = juce::jmax (most, img.getPixelAt ((int) x, y).getBrightness());
         return most;
     };
-    const float wellB = scope::theme::plotStyle().well.getBrightness();
+    const float wellB = style.well.getBrightness();
     const float inGap = brightest (legendX + 16.5f), beside = brightest (legendX - 12.0f);   // between the line and its name
     CHECK (beside > wellB + 0.4f);
     CHECK (inGap < wellB + 0.25f * (beside - wellB));
