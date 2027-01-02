@@ -145,9 +145,9 @@ public:
     void drawYGrid   (juce::Graphics&, const std::vector<Tick>&) const;   // 0 gets the zero line
     void drawTitle   (juce::Graphics&, const juce::String& plain, const juce::String& tech) const;   // at the area's top
     void drawTitle   (juce::Graphics&, juce::Rectangle<float> r, const juce::String& plain, const juce::String& tech) const;   // centred in r
-    void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well
-    // The same, right-aligned in a row of the caller's (a plot's header, say),
-    // and the width it needs there.
+    void drawLegend  (juce::Graphics&, const std::vector<LegendItem>&) const;   // top right, inside the well, over a backing that dims what's under it
+    // The same without the backing, right-aligned in a row of the caller's (a plot's
+    // header, say), and the width it needs there.
     void  drawLegend  (juce::Graphics&, const std::vector<LegendItem>&, juce::Rectangle<float> row) const;
     float legendWidth (const std::vector<LegendItem>&) const;
     // Where drawLegend (top right, inside the well) puts the items: labels a

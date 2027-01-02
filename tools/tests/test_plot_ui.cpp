@@ -142,6 +142,35 @@ TEST_CASE ("Plot: legend at top right, dashed marks, the reference dashed")
     CHECK (roff > 20);
 }
 
+TEST_CASE ("Plot: a curve under the legend is dimmed, and nowhere else")
+{
+    const auto style = scope::theme::plotStyle();
+    juce::Image img (juce::Image::ARGB, 600, 200, true);
+    const Plot p (style, scope::plot::PlotGeometry {}, { 0.0f, 0.0f, 600.0f, 200.0f },
+                  scope::plot::Axis::frequency(), scope::plot::Axis::linear (-60.0, 0.0));
+    const std::vector<scope::plot::LegendItem> items { { "Pre", style.pre }, { "Post", style.post } };
+    const auto box = p.legendBounds (items);
+    const auto flat = [&] (const std::vector<scope::plot::LegendItem>& legend)   // a curve as thick as the names are high
+    {
+        juce::Graphics g (img);
+        p.drawWell (g);
+        g.setColour (juce::Colours::white);
+        g.fillRect (p.rect().withY (box.getY()).withHeight (box.getHeight()));
+        p.drawLegend (g, legend);
+    };
+    const auto at = [&] (float x) { return img.getPixelAt ((int) x, (int) box.getCentreY() + 3).getBrightness(); };
+    const float inGap = box.getX() + 16.5f;   // between the first line and its name
+
+    flat (items);
+    CHECK (at (inGap) < style.well.getBrightness() + 0.2f);
+    CHECK (at (inGap) > style.well.getBrightness() + 0.02f);   // still there
+    CHECK (at (box.getX() - 10.0f) > 0.99f);
+    CHECK (at (p.rect().getRight() - 2.0f) > 0.99f);
+
+    flat ({});
+    CHECK (at (inGap) > 0.99f);
+}
+
 TEST_CASE ("Plot style: Tone and EQ curve draw in the Biltroy theme by default, and in a style given them")
 {
     PostProcessor p;

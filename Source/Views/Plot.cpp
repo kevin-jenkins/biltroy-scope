@@ -192,11 +192,15 @@ void Plot::drawTitle (juce::Graphics& g, juce::Rectangle<float> r, const juce::S
 namespace
 {
 constexpr float kLegSwatch = 14.0f, kLegGap = 6.0f, kLegItemGap = 14.0f, kLegPad = 8.0f, kLegRowH = 14.0f;
+constexpr float kLegBackPad = 4.0f, kLegBackAlpha = 0.85f;   // a curve under the names stays just visible
 using ViewTheme::textWidth;
 } // namespace
 
 void Plot::drawLegend (juce::Graphics& g, const std::vector<LegendItem>& items) const
 {
+    if (items.empty()) return;
+    g.setColour (m_style.well.withMultipliedAlpha (kLegBackAlpha));
+    g.fillRect (legendBounds (items).expanded (kLegBackPad).getIntersection (m_rect));
     drawLegend (g, items, { m_rect.getX(), m_rect.getY() + kLegPad, m_rect.getWidth() - kLegPad, kLegRowH });
 }
 
